@@ -194,3 +194,12 @@ make local-verify
 - `docs/QUICKSTART.md` - concise command paths
 - `docs/DEMO_SCRIPT.md` - demo walkthrough
 - `docs/REPORT.md` - implementation summary
+
+## Related work and links
+
+Part of a documented engineering portfolio; every claim here is checkable against the code.
+
+- **Case study:** [Multi-Tenant GitOps Lab — engineering case study](https://syedtashfin.com/case-studies/cicd-gitops-multitenant-kubernetes-saas)
+- **Other projects:** [OpsPilot](https://github.com/SyedTashfin/OpsPilot) · [LLM Council](https://github.com/SyedTashfin/Local-Multi-LLM-Orchestrator) · [Cloud Analytics ML Pipeline](https://github.com/SyedTashfin/Cloud-Analytics-ML-Pipeline) · [Thales Video Indexing](https://github.com/SyedTashfin/Thales-optronic-video-indexing)
+- **Profile:** [github.com/SyedTashfin](https://github.com/SyedTashfin) · [syedtashfin.com](https://syedtashfin.com)
+- **Upstream open source:** [contribution record](https://syedtashfin.com/open-source)
