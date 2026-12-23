@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+python tests/controller-lab/test_probe.py
 # No workstation or existing cluster is permitted. Every mutation is to a new
 # GitHub-hosted-runner cluster, a loopback registry and an internal Git server.
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
@@ -68,7 +69,7 @@ import sys
 p=Path(sys.argv[1]);s=p.read_text()
 old='    return {"message": f"hello from {APP_NAME}", "tenant": TENANT_NAME}'
 assert s.count(old)==1
-p.write_text(s.replace(old, '    if os.getenv("LAB_FAIL") == "1":\n        raise HTTPException(status_code=503, detail="synthetic release failure")\n    return {"message": APP_NAME, "tenant": TENANT_NAME, "version": os.getenv("LAB_VERSION")}'))
+p.write_text(s.replace(old, '    if os.getenv("LAB_FAIL") == "1":\n        raise HTTPException(status_code=503, detail="synthetic release failure")\n    return {"message": APP_NAME, "tenant": TENANT_NAME, "version": os.getenv("LAB_VERSION"), "pod": os.getenv("POD_NAME")}'))
 PY
 export LAB_IMAGE_REPO="k3d-$registry:5000/demo-api"
 for ver in baseline healthy bad; do

@@ -10,11 +10,20 @@ token is used.
 The chart is extracted from the pinned candidate gate commit
 `fd39327a005d5bae7a9281791ca17848d8df70d3`. The fixture adapter changes only
 image digest binding, stable/candidate probe services, restricted pod settings,
-tenant-B network isolation and replica/checkpoint settings. Tenant B intentionally
+tenant-B network isolation, a 10-second preStop drain / 30-second termination grace period,
+and replica/checkpoint settings. Tenant B intentionally
 uses four replicas with a 25% checkpoint to avoid a rounded-zero one-replica
 canary. PromQL is unchanged. The FastAPI fixture uses the real application
 middleware and injects a controlled root-endpoint 503 in the bad image. It is
 not customer traffic or production evidence.
+
+The preceding real run 51466750187 proved the healthy and bad release gates,
+but failed when concurrent probe writers interleaved JSON lines. Separately,
+five post-startup stable probe errors were observed within about 0.2–1.1s of
+stable pod deletions; the exact transport failure was not recorded. The fixture
+drain is a targeted response to that temporal association, not proof of cause.
+The test records endpoint conditions, request errors and responding pod IDs
+and continues to require zero failed samples in the bad-release window.
 
 Acceptance criteria (observed, not simulated):
 

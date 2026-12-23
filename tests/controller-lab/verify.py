@@ -9,6 +9,7 @@ import os
 import pathlib
 import re
 import subprocess
+import threading
 import time
 
 import yaml
@@ -436,6 +437,39 @@ def active_targets(label):
     )
 
 
+def sample_stable_endpoints(stop):
+    """Observe routing/termination during the bad change; no cluster writes."""
+    path = EVIDENCE / "bad-window-endpoints.jsonl"
+    with path.open("w") as out:
+        while not stop.is_set():
+            record = {"time": time.time()}
+            try:
+                raw = k(
+                    "-n",
+                    "tenant-b",
+                    "get",
+                    "endpointslice",
+                    "-l",
+                    "kubernetes.io/service-name=demo-api-stable",
+                    "-o",
+                    "json",
+                    timeout=5,
+                )
+                record["endpoints"] = [
+                    {
+                        "pod": ep.get("targetRef", {}).get("name"),
+                        "conditions": ep.get("conditions", {}),
+                    }
+                    for item in json.loads(raw.stdout)["items"]
+                    for ep in item["endpoints"]
+                ]
+            except (subprocess.SubprocessError, KeyError, json.JSONDecodeError) as e:
+                record["observationError"] = type(e).__name__
+            out.write(json.dumps(record) + "\n")
+            out.flush()
+            stop.wait(1)
+
+
 def main():
     global completed
     assert k("config", "current-context").stdout.strip() == EXPECTED_CONTEXT
@@ -501,8 +535,15 @@ def main():
         timeout=30,
     )
     bad_start = time.time()
-    bad_rev = advance("bad")
-    bad, bad_runs, _ = phase_snapshot("bad-aborted", bad_rev, "bad", "Degraded")
+    stop_endpoints = threading.Event()
+    sampler = threading.Thread(target=sample_stable_endpoints, args=(stop_endpoints,), daemon=True)
+    sampler.start()
+    try:
+        bad_rev = advance("bad")
+        bad, bad_runs, _ = phase_snapshot("bad-aborted", bad_rev, "bad", "Degraded")
+    finally:
+        stop_endpoints.set()
+        sampler.join(timeout=6)
     failed = assert_analysis(
         "Candidate-specific bad AnalysisRun", bad_runs, bad["candidateHash"], "Failed"
     )
@@ -526,8 +567,23 @@ def main():
     # Capture continuous stable and candidate traffic before reverting desired state.
     # Require zero failed stable samples and no >3s gap in this observed interval.
     bad_end = time.time()
-    lines = k("-n", "tenant-b", "logs", "release-probe").stdout.splitlines()
-    samples = [json.loads(line) for line in lines if line.startswith("{")]
+    (EVIDENCE / "bad-window.json").write_text(
+        json.dumps(
+            {
+                "startEpoch": bad_start,
+                "endEpoch": bad_end,
+                "healthyHash": good["stableHash"],
+                "badHash": bad["candidateHash"],
+            },
+            indent=2,
+        )
+    )
+    raw = k("-n", "tenant-b", "logs", "release-probe").stdout
+    (EVIDENCE / "bad-window-probes.jsonl").write_text(raw)
+    lines = raw.splitlines()
+    samples = [json.loads(line) for line in lines if line.strip()]
+    assert all(x.get("service") in {"stable", "candidate"} for x in samples)
+    samples.sort(key=lambda x: x["time"])
     stable = [x for x in samples if bad_start <= x["time"] <= bad_end and x["service"] == "stable"]
     candidate = [
         x for x in samples if bad_start <= x["time"] <= bad_end and x["service"] == "candidate"
@@ -545,6 +601,9 @@ def main():
             "durationSeconds": bad_end - bad_start,
             "startEpoch": bad_start,
             "endEpoch": bad_end,
+            "nonHealthySamples": [
+                x for x in stable if x.get("status") != 200 or x.get("version") != "healthy"
+            ],
         },
     )
     assert_check(
