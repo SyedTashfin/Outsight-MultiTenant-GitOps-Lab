@@ -36,6 +36,7 @@ class BrowserTests(unittest.TestCase):
         cls.browser.close()
         cls.playwright.stop()
         cls.http.shutdown()
+        cls.http.server_close()
 
     def test_responsive_real_report(self):
         for width in (320, 390, 1440):

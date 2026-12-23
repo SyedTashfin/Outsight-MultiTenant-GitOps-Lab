@@ -33,7 +33,29 @@ function outcome(s){if(s.records)return s.records.some(r=>r.assertion!=="pass")?
 function groups(report){const map=new Map();for(const r of report.scenarios){const id=r.tenant+"/"+r.id;if(!map.has(id))map.set(id,{...r,id,records:[]});map.get(id).records.push(r);}return [...map.values()];}
 function outcomeLabel(s){return outcome(s)==="pass"?"Gate permits progression":outcome(s)==="fail"?"Gate blocks progression":"Assertion not verified";}
 function scenarioSubtitle(s){return s.tenant+" · "+(outcome(s)==="pass"?"Would pass":outcome(s)==="fail"?"Would block":"Unverified");}
-function explainScenario(s){if(s.id.endsWith("/no-data"))return "No candidate telemetry was supplied. Missing evidence is not evidence of healthy operation.";if(s.description===s.title)return "Synthetic telemetry assertion for "+s.tenant+".";return s.description;}
+const scenarioExplanations = {
+ "healthy":"The candidate has enough fresh application traffic, and both recorded checks meet the tenant policy.",
+ "5xx-breach":"The new version returns too many server errors for this tenant. Healthy latency alone cannot authorize release.",
+ "latency-breach":"The candidate is too slow under this tenant's latency policy, even though its error check passes.",
+ "low-rate-breach":"A small request rate must not dilute the fraction of failures. The gate uses the actual candidate rate.",
+ "low-sample":"There are too few candidate requests to judge the release safely.",
+ "no-data":"No candidate telemetry was supplied. Missing evidence is not evidence of healthy operation.",
+ "zero-traffic":"Counters are fresh, but no application workload was recorded. Fresh zeroes are not proof of health.",
+ "probe-only":"Only health and metrics probes were recorded. They cannot substitute for application requests.",
+ "stable-only":"The old revision received traffic; that does not prove the new revision is safe.",
+ "cross-tenant":"Another tenant's traffic is present, but it cannot authorize this candidate.",
+ "cross-namespace":"These samples belong to a different namespace. The candidate gate must ignore them.",
+ "cross-release":"The samples belong to a different Helm release, not to the app being checked.",
+ "stale":"The series are too old relative to the test evaluation time to support a release decision.",
+ "mixed-stale":"A stale error series cannot disappear from the denominator and make the candidate look healthy.",
+ "missing-histogram":"Fresh request counters exist, but the latency histogram is absent. The latency gate blocks.",
+ "nan-quantile":"The histogram does not produce a valid latency quantile. The latency gate blocks rather than assuming it is safe.",
+ "error-boundary":"The error ratio exactly meets the configured policy boundary, so this assertion is accepted.",
+ "stable-errors":"Errors on the old revision are deliberately excluded when evaluating a healthy candidate."
+};
+function explainScenario(s){const id=s.id.split("/").at(-1);return scenarioExplanations[id]||s.description;}
+const invalidEvidenceIds=new Set(["low-sample","no-data","zero-traffic","probe-only","stable-only","cross-tenant","cross-namespace","cross-release","stale","mixed-stale","missing-histogram","nan-quantile"]);
+function evidenceMissing(s){return s.expectedValue===2&&invalidEvidenceIds.has(s.id.split("/").at(-1));}
 function metricName(m){return m==="latency-p95"?"95th-percentile latency":m==="error-rate-5xx"?"HTTP 5xx error rate":m;}
 function policyThreshold(m){
  if(typeof m.threshold!=="number")return m.threshold;
@@ -59,20 +81,21 @@ function renderDetail(s){
  const summary=panel(null,heading,compact,out,rev);
  const gates=s.records.map(s=>{
  const m=p.metrics.find(m=>m.name===s.metric),top=el("div",undefined,"panel-body");
- const val=add(el("div",undefined,"gate-value"),add(el("div"),el("strong",s.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("p","Expected normalized value")),add(el("div"),el("strong","≤ 1"),el("p","Gate pass boundary")));
+ const missing=evidenceMissing(s);
+ const val=add(el("div",undefined,"gate-value"),add(el("div"),el("strong",missing?"Unavailable":s.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("p",missing?"Fail-closed sentinel = 2":"Expected normalized value")),add(el("div"),el("strong","≤ 1"),el("p","Gate pass boundary")));
  const rail=el("div",undefined,"gate-rail");rail.setAttribute("aria-label","Expected ratio visualized relative to the pass boundary; display capped at two.");
  rail.setAttribute("role","img");
  const bar=el("div",undefined,"bar "+(s.expectedDecision==="fail"?"fail":""));bar.style.width=Math.max(0,Math.min(100,s.expectedValue/2*100))+"%";add(rail,bar,el("div",undefined,"threshold"));
  const legend=add(el("div",undefined,"scale"),el("span","0"),el("span","1 · boundary"),el("span","2+"));
  const fields=add(el("div",undefined,"gate-details"),add(el("div"),el("strong",policyThreshold(m)),el("p",metricName(m.name)+" policy threshold")),add(el("div"),el("strong",s.assertion==="pass"?"Assertion passed":"Assertion failed",s.assertion==="pass"?"pass":"fail"),el("p","promtool test assertion")));
- add(top,val,rail,legend,fields,add(el("p","Expected ratio is a test assertion, not a measured live signal. A value of 2 may be a fail-closed sentinel or a genuine ratio; see scenario description and query.","caption")));
+ add(top,val,...(missing?[]:[rail,legend]),fields,add(el("p",missing?"This fixture expects the sentinel 2 because evidence is insufficient or invalid. It is not a measured error or latency ratio.":"Expected ratio is a test assertion, not a measured live signal. A value of 2 may be a fail-closed sentinel or a genuine ratio; see scenario description and query.","caption")));
  return panel(metricName(m.name),top,sourceLinks(s,p,m));
  });
  const stepData=[["1. Resolve policy",p.tenant+" · "+p.namespace],["2. Evaluate fixture","Synthetic candidate telemetry"],["3. Assert outcome",s.records.every(x=>x.assertion==="pass")?"promtool matched both expectations":"Expected result not verified"]];
  const steps=el("div",undefined,"steps");for(const [title,sub] of stepData)add(steps,add(el("div",undefined,"step"),el("strong",title),el("p",sub)));
  const lineage=panel("How this result was tested",steps);
  const provenance=add(el("dl",undefined,"kv"),dd("Base source commit",r.baseCommit,true),dd("Candidate source tree SHA-256",r.sourceTreeSha256,true),dd("Helm",r.helmVersion),dd("promtool",r.promtoolVersion),dd("Tenant overlay SHA-256",p.overlaySha256,true),dd("Rendered policy SHA-256",p.renderedPolicySha256,true),dd("Scenario fixture SHA-256",s.fixtureSha256,true),dd("Complete fixture file SHA-256",r.fixtureFileSha256,true),dd("Test name",s.testName,true));
- const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/"+candidate+"/README.md","Engineering repository README (candidate) ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE-GATE-EVIDENCE.md","Candidate evidence guide ↗"),link(source+"/blob/"+candidate+"/scripts/check_release_gates.py","Candidate test generator ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-fixtures-v1.yaml","Candidate promtool fixtures ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-v1.json","Candidate source report ↗"),link(source+"/blob/main/docs/RELEASE_REVIEW.md","Release review architecture ↗")));
+ const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/"+candidate+"/README.md","Engineering repository README (candidate) ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE-GATE-EVIDENCE.md","Candidate evidence guide ↗"),link(source+"/blob/"+candidate+"/scripts/check_release_gates.py","Candidate test generator ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-fixtures-v1.yaml","Candidate promtool fixtures ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-v1.json","Candidate source report ↗"),link(source+"/blob/main/docs/RELEASE_REVIEW.md","Release review architecture ↗"),link(source+"/actions/runs/51456745483","Verified candidate CI run ↗")));
  const parse=r.predecessorParseCheck;
  const compareBody=el("div",undefined,"panel-body");
  add(compareBody,el("h3","Original query was rejected by promtool"),el("p","Original PromQL did not parse; no prior deployed pass is established."),el("code",parse.error));
@@ -107,7 +130,7 @@ function renderLanding(r){
  const head=add(el("div",undefined,"preview-head"),el("span","Recorded policy scenario","caption"),el("span",s.tenant,"preview-tenant"));
  const title=add(el("div",undefined,"preview-title"),el("h2",s.title),add(el("div",undefined,"statusline "+status),icon(status),el("span",outcomeLabel(s))),el("p",explainScenario(s)));
  const rows=el("div",undefined,"preview-rows");
- for(const record of s.records){const m=p.metrics.find(m=>m.name===record.metric);const metricStatus=outcome(record);add(rows,add(el("div",undefined,"preview-row"),add(el("div"),el("strong",metricName(m.name)),el("span",policyThreshold(m)+" policy threshold","caption")),add(el("div",undefined,"preview-number"),el("strong",record.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("span","Expected ratio","caption")),add(el("span",undefined,"preview-status "+metricStatus),icon(metricStatus),el("span",metricStatus==="pass"?"Pass":metricStatus==="fail"?"Block":"Unknown"))));}
+ for(const record of s.records){const m=p.metrics.find(m=>m.name===record.metric);const metricStatus=outcome(record);add(rows,add(el("div",undefined,"preview-row"),add(el("div"),el("strong",metricName(m.name)),el("span",policyThreshold(m)+" policy threshold","caption")),add(el("div",undefined,"preview-number"),el("strong",evidenceMissing(record)?"Missing":record.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("span",evidenceMissing(record)?"No valid sample":"Expected ratio","caption")),add(el("span",undefined,"preview-status "+metricStatus),icon(metricStatus),el("span",metricStatus==="pass"?"Pass":metricStatus==="fail"?"Block":"Unknown"))));}
  preview.replaceChildren(head,title,rows,add(el("div",undefined,"preview-foot"),el("span","Synthetic fixture · promtool assertions","caption"),link("demo/?tenant="+encodeURIComponent(s.tenant)+"&scenario="+encodeURIComponent(s.id),"Inspect evidence →")));
 }
 async function load(){

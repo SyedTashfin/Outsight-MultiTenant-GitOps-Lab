@@ -6,7 +6,11 @@ A production-style platform engineering lab for a multi-tenant SaaS-style worklo
 
 > **Scope:** this is a lab, not a live enterprise platform. It demonstrates a reproducible delivery and operations model without claiming production traffic, uptime, MTTR, or hard tenant isolation.
 
-**Flagship case study:** [architecture, design decisions, rollback behavior, and verification evidence](https://syedtashfin.com/case-studies/cicd-gitops-multitenant-kubernetes-saas)
+**[Release review product](https://syedtashfin.github.io/Outsight-MultiTenant-GitOps-Lab/) · [Open interactive review](https://syedtashfin.github.io/Outsight-MultiTenant-GitOps-Lab/demo/) · [Architecture and trust boundaries](docs/RELEASE_REVIEW.md)**
+
+**Candidate policy evidence:** [isolated source branch at a pinned commit](https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab/tree/fd39327a005d5bae7a9281791ca17848d8df70d3), with 152 verified synthetic PromQL assertions, a local reproducible report and no change to `main`'s chart. The original gate fails parsing; the scalar-type-only repaired counterfactual exposes missing-evidence and sparse-traffic failures. This is a policy test, not a live rollout or rollback.
+
+**Flagship case study:** [architecture, design decisions, and verification evidence](https://syedtashfin.com/case-studies/cicd-gitops-multitenant-kubernetes-saas)
 
 This repository demonstrates the full operating loop:
 

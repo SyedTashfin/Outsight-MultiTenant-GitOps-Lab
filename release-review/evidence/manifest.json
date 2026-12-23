@@ -1,0 +1,6 @@
+{
+  "candidateCommit": "fd39327a005d5bae7a9281791ca17848d8df70d3",
+  "reportPath": "evidence/release-gates-v1.json",
+  "reportSha256": "ae1dd8659631073c59a7c59ca01d633a21cb98e8624b570b465c172b32286f84",
+  "scope": "verified synthetic policy assertions; no live deployment"
+}
