@@ -1,0 +1,48 @@
+name: Isolated GitOps controller lifecycle
+on:
+  push:
+    branches: [review/controller-lifecycle]
+    paths:
+      - tests/controller-lab/**
+      - .github/workflows/controller-lifecycle.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: disposable-controller-lab
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/review/controller-lifecycle'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned local tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lab-bin"
+          curl -fsSL --retry 3 https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o "$RUNNER_TEMP/lab-bin/k3d"
+          echo "dbaa79a76ace7f4ca230a1ff41dc7d8a5036a8ad0309e9c54f9bf3836dbe853e  $RUNNER_TEMP/lab-bin/k3d" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/lab-bin/k3d"
+          curl -fsSL --retry 3 https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz -o "$RUNNER_TEMP/helm.tar.gz"
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  $RUNNER_TEMP/helm.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/helm.tar.gz" -C "$RUNNER_TEMP"
+          install "$RUNNER_TEMP/linux-amd64/helm" "$RUNNER_TEMP/lab-bin/helm"
+          echo "$RUNNER_TEMP/lab-bin" >> "$GITHUB_PATH"
+          python -m pip install PyYAML==6.0.2
+      - name: Run disposable controller test
+        shell: bash
+        run: bash tests/controller-lab/run.sh
+      - name: Preserve observed evidence and diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-controller-evidence
+          path: ${{ runner.temp }}/gitops-lifecycle-evidence/
+          if-no-files-found: warn
+          retention-days: 7

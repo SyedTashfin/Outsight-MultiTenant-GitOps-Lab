@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# No workstation or existing cluster is permitted. Every mutation is to a new
+# GitHub-hosted-runner cluster, a loopback registry and an internal Git server.
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+[[ "${GITHUB_REF:-}" == refs/heads/review/controller-lifecycle ]]
+candidate=fd39327a005d5bae7a9281791ca17848d8df70d3
+lab="$RUNNER_TEMP/gitops-controller-lab"
+evidence="$RUNNER_TEMP/gitops-lifecycle-evidence"
+mkdir -p "$lab" "$evidence"
+cluster="gitops-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+registry="registry-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+gitserver="git-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+export KUBECONFIG="$lab/kubeconfig"
+export LAB_DIR="$lab" LAB_EVIDENCE="$evidence"
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  if [[ -f "$KUBECONFIG" ]] && [[ "$(kubectl config current-context 2>/dev/null || true)" == "k3d-$cluster" ]]; then
+    for ns in tenant-a tenant-b; do
+      kubectl -n "$ns" get rollout,analysisrun,pod,rs,service,networkpolicy -o json > "$evidence/$ns-final.json" 2>/dev/null || true
+      kubectl -n "$ns" get events -o json > "$evidence/$ns-events.json" 2>/dev/null || true
+    done
+    kubectl -n argocd get applications -o json > "$evidence/applications.json" 2>/dev/null || true
+    kubectl -n tenant-b logs release-probe > "$evidence/probes.jsonl" 2>/dev/null || true
+  fi
+  docker rm -f "$gitserver" >/dev/null 2>&1 || true
+  k3d cluster delete "$cluster" >/dev/null 2>&1 || true
+  k3d registry delete "$registry" >/dev/null 2>&1 || true
+  printf '%s\n' "$rc" > "$evidence/exit-code.txt"
+  exit "$rc"
+}
+trap cleanup EXIT
+k3d registry create "$registry" --port 127.0.0.1:5000
+k3d cluster create "$cluster" --image rancher/k3s:v1.31.6-k3s1 --servers 1 --agents 1 \
+  --registry-use "k3d-$registry:5000" --kubeconfig-update-default=false \
+  --kubeconfig-switch-context=false --no-lb \
+  --k3s-arg '--disable=traefik@server:*' --k3s-arg '--disable=servicelb@server:*' --wait
+k3d kubeconfig get "$cluster" > "$KUBECONFIG"
+[[ "$(kubectl config current-context)" == "k3d-$cluster" ]]
+kubectl wait --for=condition=Ready node --all --timeout=120s
+# Build three real versioned fixture images using the application's checked-in
+# FastAPI metrics path; the bad version deliberately returns 503 at / only.
+mkdir "$lab/build"
+cp -R app requirements.txt "$lab/build/"
+cp tests/controller-lab/fixture-Dockerfile "$lab/build/Dockerfile"
+python - "$lab/build/app/main.py" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1]);s=p.read_text()
+old='    return {"message": f"hello from {APP_NAME}", "tenant": TENANT_NAME}'
+assert s.count(old)==1
+p.write_text(s.replace(old, '    if os.getenv("LAB_FAIL") == "1":\n        raise HTTPException(status_code=503, detail="synthetic release failure")\n    return {"message": APP_NAME, "tenant": TENANT_NAME, "version": os.getenv("LAB_VERSION")}'))
+PY
+export LAB_IMAGE_REPO="k3d-$registry:5000/demo-api"
+for ver in baseline healthy bad; do
+  fail=0; [[ "$ver" != bad ]] || fail=1
+  image="localhost:5000/demo-api:$ver"
+  docker build --build-arg LAB_VERSION="$ver" --build-arg LAB_FAIL="$fail" -t "$image" "$lab/build" > "$evidence/build-$ver.log" 2>&1
+  docker push "$image" > "$evidence/push-$ver.log" 2>&1
+  digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)"
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+  printf '%s' "$digest" > "$lab/$ver.digest"
+done
+cp "$lab/"*.digest "$evidence/"
+kubectl create namespace argocd
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/v2.14.11/manifests/install.yaml
+kubectl create namespace argo-rollouts
+kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/download/v1.8.3/install.yaml
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update prometheus-community
+helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 69.8.2 \
+  --namespace observability --create-namespace --wait --timeout 7m \
+  --set grafana.enabled=false --set alertmanager.enabled=false --set nodeExporter.enabled=false \
+  --set kubeStateMetrics.enabled=false --set defaultRules.create=false \
+  --set prometheusOperator.admissionWebhooks.enabled=false \
+  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+  --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false
+kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=300s
+kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+kubectl -n argo-rollouts rollout status deployment/argo-rollouts --timeout=300s
+# Exact tested candidate chart is copied to an isolated local fixture Git source.
+mkdir "$lab/work" "$lab/served"
+git archive "$candidate" charts/demo-api | tar -xf - -C "$lab/work"
+python tests/controller-lab/prepare.py "$lab/work" "$LAB_IMAGE_REPO" "$(cat "$lab/baseline.digest")"
+git -C "$lab/work" init -b lab
+git -C "$lab/work" config user.name "Disposable release fixture"
+git -C "$lab/work" config user.email "fixture@example.invalid"
+git -C "$lab/work" add charts
+git -C "$lab/work" commit -m "Baseline local fixture"
+git clone --bare "$lab/work" "$lab/served/release.git"
+git -C "$lab/served/release.git" update-server-info
+# Local loopback registry and internal-only Git HTTP server, never public.
+docker run -d --name "$gitserver" --network "k3d-$cluster" -v "$lab/served:/srv:ro" python:3.11-slim \
+  python -m http.server 8080 --directory /srv > /dev/null
+gitip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$gitserver")"
+[[ "$gitip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+export LAB_GIT_URL="http://$gitip:8080/release.git"
+python tests/controller-lab/verify.py
