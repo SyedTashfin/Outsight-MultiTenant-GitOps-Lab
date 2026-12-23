@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="735" viewBox="0 0 1200 735" role="img" aria-labelledby="title desc" font-family="Helvetica Neue,Arial,sans-serif">
+<title id="title">GitOps release review: operational path and isolated evidence path</title>
+<desc id="desc">The existing lab deploys through a reviewed desired-state change. Candidate policy changes are rendered and tested with synthetic time series, producing a static evidence report without accessing the cluster.</desc>
+<rect width="1200" height="735" fill="#fafaf9"/><rect x="1" y="1" width="1198" height="733" fill="none" stroke="#d6d3d1" stroke-width="2"/>
+<text x="52" y="57" font-size="22" font-weight="700" fill="#262626">GITOPS RELEASE REVIEW</text><text x="52" y="92" font-size="36" font-weight="600" fill="#171717">Test the decision before touching a cluster.</text>
+<line x1="52" x2="1148" y1="116" y2="116" stroke="#d6d3d1"/>
+<text x="52" y="151" font-size="17" font-weight="700" fill="#57534e" letter-spacing="1">01  EXISTING OPERATING PATH</text>
+<g stroke="#d6d3d1" fill="#fff" stroke-width="1.5"><rect x="52" y="173" width="246" height="94" rx="8"/><rect x="335" y="173" width="246" height="94" rx="8"/><rect x="618" y="173" width="246" height="94" rx="8"/><rect x="901" y="173" width="247" height="94" rx="8"/></g>
+<g font-size="20" font-weight="650" fill="#171717"><text x="72" y="207">Application source</text><text x="355" y="207">Image + GitOps PR</text><text x="638" y="207">Argo CD sync</text><text x="921" y="207">Canary analysis</text></g>
+<g font-size="16" fill="#57534e"><text x="72" y="236">CI validates changes</text><text x="355" y="236">Explicit publish + review</text><text x="638" y="236">Desired state from main</text><text x="921" y="236">Prometheus gates</text></g>
+<g stroke="#78716c" stroke-width="2" fill="none"><path d="M298 220h32m-7-7 7 7-7 7M581 220h32m-7-7 7 7-7 7M864 220h32m-7-7 7 7-7 7"/></g>
+<text x="52" y="299" font-size="17" fill="#57534e">Existing lab: two tenant namespaces, shared image, different release policies. Connected installations reconcile main.</text>
+<line x1="52" x2="1148" y1="326" y2="326" stroke="#d6d3d1" stroke-dasharray="6 6"/>
+<text x="52" y="366" font-size="17" font-weight="700" fill="#166534" letter-spacing="1">02  ISOLATED CANDIDATE TEST PATH</text>
+<g stroke="#a7b9ac" fill="#f0f7f1" stroke-width="1.5"><rect x="52" y="389" width="246" height="103" rx="8"/><rect x="335" y="389" width="246" height="103" rx="8"/><rect x="618" y="389" width="246" height="103" rx="8"/><rect x="901" y="389" width="247" height="103" rx="8"/></g>
+<g font-size="20" font-weight="650" fill="#153822"><text x="72" y="424">Candidate branch</text><text x="355" y="424">Helm render</text><text x="638" y="424">PromQL assertions</text><text x="921" y="424">Evidence report</text></g>
+<g font-size="16" fill="#365542"><text x="72" y="452">No auto-sync to cluster</text><text x="72" y="473">Revision-scoped checks</text><text x="355" y="452">Two tenant policies</text><text x="355" y="473">Exact expressions</text><text x="638" y="452">Synthetic time series</text><text x="638" y="473">Pinned promtool</text><text x="921" y="452">Expected decisions</text><text x="921" y="473">Assertion + provenance</text></g>
+<g stroke="#53775c" stroke-width="2" fill="none"><path d="M298 441h32m-7-7 7 7-7 7M581 441h32m-7-7 7 7-7 7M864 441h32m-7-7 7 7-7 7"/></g>
+<rect x="52" y="532" width="1096" height="134" rx="8" fill="#fff" stroke="#d6d3d1"/>
+<text x="72" y="570" font-size="22" font-weight="650" fill="#171717">Public release review</text><text x="72" y="601" font-size="17" fill="#57534e">Read-only browser and machine-readable JSON: the tested scenarios, gate thresholds, hashes and limits.</text>
+<text x="72" y="632" font-size="17" font-weight="600" fill="#9a3412">No live deployment, production telemetry, cluster credentials or control actions.</text>
+<path d="M1024 492v30m-7-7 7 7 7-7" fill="none" stroke="#53775c" stroke-width="2"/>
+<text x="52" y="702" font-size="15" fill="#78716c">Manifest rendering and policy conformance are evidence of tested logic, not proof of controller execution.</text>
+</svg>
