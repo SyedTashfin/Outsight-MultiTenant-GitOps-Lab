@@ -61,77 +61,67 @@ function policyThreshold(m){
  if(typeof m.threshold!=="number")return m.threshold;
  return m.name==="error-rate-5xx"?(m.threshold*100).toLocaleString("en-US",{maximumFractionDigits:4})+"% errors":m.name==="latency-p95"?m.threshold+" ms":String(m.threshold);
 }
-function panel(heading,...children){const p=el("article",undefined,"panel");if(heading)add(p,add(el("div",undefined,"panel-heading"),el("h2",heading)));return add(p,...children);}
-function sourceLinks(s,p,m){
- const section=el("div",undefined,"source-block"), details=el("details");
- const title=el("summary","Resolved PromQL query");
- add(details,title,el("p","This is the actual query exported for the selected tenant policy and metric."),el("pre",m.query));
- add(section,details,link(source+"/blob/"+candidate+"/charts/demo-api/templates/analysistemplate.yaml","Candidate AnalysisTemplate source ↗"),link(source+"/blob/"+candidate+"/gitops/argocd/"+p.tenant+"-app.yaml","Tenant Argo CD application ↗"));
- return section;
+function statusNode(status,label){return add(el("span",undefined,"status "+status),icon(status),el("span",label||(status==="pass"?"Pass":status==="fail"?"Block":"Unknown")));}
+function disclosure(title,...children){return add(el("details"),el("summary",title),...children);}
+function sourceLinks(p){
+ return [link(source+"/blob/"+candidate+"/charts/demo-api/templates/analysistemplate.yaml","Candidate AnalysisTemplate source ↗"),link(source+"/blob/"+candidate+"/gitops/argocd/"+p.tenant+"-app.yaml","Tenant Argo CD application ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE-GATE-EVIDENCE.md","Candidate evidence guide ↗"),link(source+"/blob/"+candidate+"/scripts/check_release_gates.py","Candidate test generator ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-fixtures-v1.yaml","Candidate promtool fixtures ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-v1.json","Candidate source report ↗"),link(source+"/blob/main/docs/RELEASE_REVIEW.md","Release review architecture ↗"),link(source+"/actions/runs/51456745483","Verified candidate CI run ↗")];
 }
 function renderDetail(s){
- const r=state.report,p=r.policies.find(p=>p.tenant===s.tenant),status=outcome(s);
- const heading=el("div",undefined,"panel-body");
- add(heading,add(el("div",undefined,"statusline "+status),icon(status),el("span",outcomeLabel(s))),el("h2",s.title,"detail-title"),el("p",explainScenario(s)));
- const implication = status==="pass"?"Both tested metric gates would permit progression under the tested policy. This does not certify a real deployment.":status==="fail"?"At least one tested metric gate would reject progression under the tested policy. A real rollback would require a deployed controller.":"The expected decision is unverified. Do not treat this assertion as evidence that the gate works.";
- const out=add(el("div",undefined,"outcome"),icon(status),add(el("div"),el("strong",status==="pass"?"Both tested metrics permit progression":status==="fail"?"Stop this candidate at the gate":"Review test failure"),el("p",implication)));
- const rev=add(el("dl",undefined,"revision"),dd("Candidate revision",p.candidateRevision,true),dd("Current stable revision","Not part of this synthetic test"));
- const compact=el("div",undefined,"compact-gates");
- for(const record of s.records){const metric=p.metrics.find(m=>m.name===record.metric),st=outcome(record);add(compact,add(el("div",undefined,"compact-gate"),add(el("div"),el("strong",metricName(metric.name)),el("span",policyThreshold(metric),"caption")),add(el("span",undefined,"compact-status "+st),icon(st),el("span",st==="pass"?"Pass":st==="fail"?"Block":"Unknown"))));}
- const summary=panel(null,heading,compact,out,rev);
- const gates=s.records.map(s=>{
- const m=p.metrics.find(m=>m.name===s.metric),top=el("div",undefined,"panel-body");
- const missing=evidenceMissing(s);
- const val=add(el("div",undefined,"gate-value"),add(el("div"),el("strong",missing?"Unavailable":s.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("p",missing?"Fail-closed sentinel = 2":"Expected normalized value")),add(el("div"),el("strong","≤ 1"),el("p","Gate pass boundary")));
- const rail=el("div",undefined,"gate-rail");rail.setAttribute("aria-label","Expected ratio visualized relative to the pass boundary; display capped at two.");
- rail.setAttribute("role","img");
- const bar=el("div",undefined,"bar "+(s.expectedDecision==="fail"?"fail":""));bar.style.width=Math.max(0,Math.min(100,s.expectedValue/2*100))+"%";add(rail,bar,el("div",undefined,"threshold"));
- const legend=add(el("div",undefined,"scale"),el("span","0"),el("span","1 · boundary"),el("span","2+"));
- const fields=add(el("div",undefined,"gate-details"),add(el("div"),el("strong",policyThreshold(m)),el("p",metricName(m.name)+" policy threshold")),add(el("div"),el("strong",s.assertion==="pass"?"Assertion passed":"Assertion failed",s.assertion==="pass"?"pass":"fail"),el("p","promtool test assertion")));
- add(top,val,...(missing?[]:[rail,legend]),fields,add(el("p",missing?"This fixture expects the sentinel 2 because evidence is insufficient or invalid. It is not a measured error or latency ratio.":"Expected ratio is a test assertion, not a measured live signal. A value of 2 may be a fail-closed sentinel or a genuine ratio; see scenario description and query.","caption")));
- return panel(metricName(m.name),top,sourceLinks(s,p,m));
- });
- const stepData=[["1. Resolve policy",p.tenant+" · "+p.namespace],["2. Evaluate fixture","Synthetic candidate telemetry"],["3. Assert outcome",s.records.every(x=>x.assertion==="pass")?"promtool matched both expectations":"Expected result not verified"]];
- const steps=el("div",undefined,"steps");for(const [title,sub] of stepData)add(steps,add(el("div",undefined,"step"),el("strong",title),el("p",sub)));
- const lineage=panel("How this result was tested",steps);
- const provenance=add(el("dl",undefined,"kv"),dd("Base source commit",r.baseCommit,true),dd("Candidate source tree SHA-256",r.sourceTreeSha256,true),dd("Helm",r.helmVersion),dd("promtool",r.promtoolVersion),dd("Tenant overlay SHA-256",p.overlaySha256,true),dd("Rendered policy SHA-256",p.renderedPolicySha256,true),dd("Scenario fixture SHA-256",s.fixtureSha256,true),dd("Complete fixture file SHA-256",r.fixtureFileSha256,true),dd("Test name",s.testName,true));
- const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/"+candidate+"/README.md","Engineering repository README (candidate) ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE-GATE-EVIDENCE.md","Candidate evidence guide ↗"),link(source+"/blob/"+candidate+"/scripts/check_release_gates.py","Candidate test generator ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-fixtures-v1.yaml","Candidate promtool fixtures ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-v1.json","Candidate source report ↗"),link(source+"/blob/main/docs/RELEASE_REVIEW.md","Release review architecture ↗"),link(source+"/actions/runs/51456745483","Verified candidate CI run ↗")));
- const parse=r.predecessorParseCheck;
- const compareBody=el("div",undefined,"panel-body");
- add(compareBody,el("h3","Original query was rejected by promtool"),el("p","Original PromQL did not parse; no prior deployed pass is established."),el("code",parse.error));
+ const r=state.report,p=r.policies.find(p=>p.tenant===s.tenant),status=outcome(s),holder=el("section",undefined,"drilldown");
+ holder.id="detail";holder.setAttribute("aria-label","Selected scenario evidence");
+ const implication=status==="pass"?"Both tested metrics permit progression. This does not certify a real deployment.":status==="fail"?"Stop this candidate at the gate. At least one tested metric would reject progression; a real rollback would require a deployed controller.":"Assertion not verified. Do not rely on the expected outcome.";
+ add(holder,add(el("div",undefined,"decision-line "+status),icon(status),el("span",outcomeLabel(s))),el("h3",s.title),el("p",explainScenario(s)+" "+implication,"explanation"));
+ const grid=el("div",undefined,"metric-grid");
+ for(const [text,cls] of [["Check","mh"],["Policy limit","mh"],["Expected ratio","mh"],["Assertion","mh assertion-col"]])add(grid,el("div",text,cls));
+ for(const record of s.records){const m=p.metrics.find(m=>m.name===record.metric),missing=evidenceMissing(record);
+  add(grid,add(el("div"),el("strong",metricName(m.name))),el("div",policyThreshold(m)),add(el("div"),el("strong",missing?"Unavailable":record.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("span",missing?" (sentinel 2)":""),el("small",record.assertion==="pass"?"Assertion matched":"Assertion failed","mobile-assertion "+(record.assertion==="pass"?"pass":"fail"))),el("div",record.assertion==="pass"?"Matched":"Failed","assertion-col "+(record.assertion==="pass"?"pass":"fail")));
+ }
+ add(holder,grid,el("p","A normalized ratio ≤ 1 meets the test boundary. Missing evidence is represented by a fail-closed sentinel, not a measured live ratio. Values are recorded expectations verified by promtool.","detail-note"));
+ const query=el("div");for(const record of s.records){const m=p.metrics.find(m=>m.name===record.metric);add(query,el("h3",metricName(m.name)),el("pre",m.query));}
+ add(holder,disclosure("Resolved PromQL queries",query));
+ const parse=r.predecessorParseCheck,compare=el("div");
+ add(compare,el("p","Original PromQL did not parse; no prior deployed pass is established."),el("code",parse.error));
  const comparison=r.comparisons.find(c=>s.id===c.tenant+"/"+c.id);
  if(comparison){const old=add(el("div"),el("strong",comparison.oldExpectedDecision==="pass"?"Would pass":"Would block",comparison.oldExpectedDecision==="pass"?"pass":"fail"),el("p","Earlier expression with scalar type repaired only"),el("code",comparison.oldExpectedValue.toLocaleString("en-US",{maximumFractionDigits:6}))),newer=add(el("div"),el("strong",comparison.newExpectedDecision==="pass"?"Would pass":"Would block",comparison.newExpectedDecision==="pass"?"pass":"fail"),el("p","Revised expression"),el("code",comparison.newExpectedValue.toLocaleString("en-US",{maximumFractionDigits:6})));
-  add(compareBody,add(el("div",undefined,"gate-details"),old,newer),el("p",comparison.assertion==="pass"?"Matched by the recorded promtool assertions. This is a counterfactual comparison, not observed historical rollout behavior.":"Comparison assertion failed; do not rely on these outcomes.","caption"));
-  const oldQuery=el("details");add(oldQuery,el("summary","Counterfactual query"),el("pre",comparison.oldQuery));add(compareBody,oldQuery);
+  add(compare,add(el("div",undefined,"comparison"),old,newer),el("p",comparison.assertion==="pass"?"Matched by the recorded promtool assertions. This is a counterfactual comparison, not observed historical rollout behavior.":"Comparison assertion failed; do not rely on these outcomes.","detail-note"),disclosure("Counterfactual query",el("pre",comparison.oldQuery)));
  }
- const rejected=el("details");add(rejected,el("summary","Original rejected query"),el("pre",parse.query));add(compareBody,rejected);
- const comparisonPanel=panel("Why the policy changed",compareBody);
- $("detail").replaceChildren(summary,...gates,comparisonPanel,lineage,proof);
+ add(compare,disclosure("Original rejected query",el("pre",parse.query)));
+ add(holder,disclosure("Why the policy changed",compare));
+ const proof=add(el("dl",undefined,"meta"),dd("Candidate revision",p.candidateRevision,true),dd("Current stable revision","Not part of this synthetic test"),dd("Base source commit",r.baseCommit,true),dd("Candidate source tree SHA-256",r.sourceTreeSha256,true),dd("Helm",r.helmVersion),dd("promtool",r.promtoolVersion),dd("Tenant overlay SHA-256",p.overlaySha256,true),dd("Rendered policy SHA-256",p.renderedPolicySha256,true),dd("Scenario fixture SHA-256",s.fixtureSha256,true),dd("Complete fixture file SHA-256",r.fixtureFileSha256,true),dd("Test name",s.testName,true));
+ add(holder,disclosure("Reproduction evidence and source",proof,link("../evidence/release-gates-v1.json","Download conformance report ↗"),...sourceLinks(p)));
+ return holder;
 }
+function checkCell(record,label){return add(el("td"),el("span",label,"mobile-label"),statusNode(record?outcome(record):"unknown"));}
 function render(){
  const scenarios=groups(state.report).filter(s=>state.tenant==="all"||s.tenant===state.tenant);
- if(!scenarios.length){$("detail").replaceChildren(panel(null,add(el("div",undefined,"empty"),el("h2","No matching scenarios"),el("p","Try another tenant."))));$("scenario-list").replaceChildren();$("scenario-select").replaceChildren();return;}
- if(!scenarios.some(s=>s.id===state.selected))state.selected=scenarios[0].id;
- const list=$("scenario-list"),focused=document.activeElement?.dataset.scenario,opts=[];
+ const list=$("scenario-list"),focused=document.activeElement?.dataset.scenario;
+ const counts={pass:0,fail:0,unknown:0};for(const s of scenarios)counts[outcome(s)]++;
+ $("scenario-count").textContent=scenarios.length+" cases · "+counts.pass+" would continue · "+counts.fail+" would block"+(counts.unknown?" · "+counts.unknown+" unverified":"");
+ $("ledger-title").textContent=state.tenant==="all"?"All recorded cases":state.tenant+" · recorded cases";
+ for(const b of $("tenant-filter").querySelectorAll("button"))b.setAttribute("aria-pressed",String(b.dataset.tenant===state.tenant));
  list.replaceChildren();
- for(const s of scenarios){const b=el("button");b.type="button";b.dataset.scenario=s.id;b.setAttribute("aria-pressed",String(s.id===state.selected));add(b,icon(outcome(s)),add(el("span"),el("span",s.title,"scenario-label"),el("span",scenarioSubtitle(s),"caption")));b.addEventListener("click",()=>choose(s.id));list.append(b);const o=el("option",s.title+" — "+s.tenant);o.value=s.id;opts.push(o);}
- const mobile=$("scenario-select");mobile.replaceChildren(...opts);mobile.value=state.selected;
- renderDetail(scenarios.find(s=>s.id===state.selected));
+ for(const s of scenarios){
+  const active=s.id===state.selected,row=el("tr",undefined,"scenario "+(active?"active":"")),b=el("button",s.title);b.type="button";b.dataset.scenario=s.id;b.setAttribute("aria-expanded",String(active));if(active)b.setAttribute("aria-controls","detail");
+  b.addEventListener("click",()=>choose(s.id));const status=outcome(s);
+  add(row,add(el("td"),b),add(el("td"),el("span",s.tenant,"tenant-code")),checkCell(s.records.find(r=>r.metric==="error-rate-5xx"),"Error gate"),checkCell(s.records.find(r=>r.metric==="latency-p95"),"Latency gate"),add(el("td"),el("span","Decision","mobile-label"),statusNode(status,status==="pass"?"Continue":status==="fail"?"Block":"Unverified")));
+  list.append(row);
+  if(active){const detail=el("tr",undefined,"row-detail"),cell=el("td");cell.colSpan=5;add(detail,add(cell,renderDetail(s)));list.append(detail);}
+ }
  if(focused)list.querySelectorAll("button").forEach(b=>{if(b.dataset.scenario===focused)b.focus();});
 }
-function choose(id){state.selected=id;render();}
+function choose(id){state.selected=state.selected===id?null:id;render();}
 function fail(message){
- const box=add(el("div",undefined,"empty error-box"),el("h2","Evidence unavailable"),el("p",message),el("p","No test result or rollout decision can be claimed without a validated report."));
- $("detail").replaceChildren(panel(null,box));$("report-link").classList.add("hide");
+ $("scenario-list").replaceChildren();$("run-counts").textContent="Report unavailable";$("scenario-count").textContent="No verified evidence";
+ $("ledger-error").replaceChildren(add(el("section",undefined,"error-box"),el("h2","Evidence unavailable"),el("p",message),el("p","No test result or rollout decision can be claimed without a validated report.")));
+ $("report-link").classList.add("hide");
 }
 function renderLanding(r){
- const s=groups(r).find(g=>g.id==="tenant-b/no-data")||groups(r).find(g=>outcome(g)==="fail")||groups(r)[0];
- const p=r.policies.find(p=>p.tenant===s.tenant),status=outcome(s),preview=$("landing-preview");
- const head=add(el("div",undefined,"preview-head"),el("span","Recorded policy scenario","caption"),el("span",s.tenant,"preview-tenant"));
- const title=add(el("div",undefined,"preview-title"),el("h2",s.title),add(el("div",undefined,"statusline "+status),icon(status),el("span",outcomeLabel(s))),el("p",explainScenario(s)));
- const rows=el("div",undefined,"preview-rows");
- for(const record of s.records){const m=p.metrics.find(m=>m.name===record.metric);const metricStatus=outcome(record);add(rows,add(el("div",undefined,"preview-row"),add(el("div"),el("strong",metricName(m.name)),el("span",policyThreshold(m)+" policy threshold","caption")),add(el("div",undefined,"preview-number"),el("strong",evidenceMissing(record)?"Missing":record.expectedValue.toLocaleString("en-US",{maximumFractionDigits:6})),el("span",evidenceMissing(record)?"No valid sample":"Expected ratio","caption")),add(el("span",undefined,"preview-status "+metricStatus),icon(metricStatus),el("span",metricStatus==="pass"?"Pass":metricStatus==="fail"?"Block":"Unknown"))));}
- preview.replaceChildren(head,title,rows,add(el("div",undefined,"preview-foot"),el("span","Synthetic fixture · promtool assertions","caption"),link("demo/?tenant="+encodeURIComponent(s.tenant)+"&scenario="+encodeURIComponent(s.id),"Inspect evidence →")));
+ const s=groups(r).find(g=>g.id==="tenant-b/no-data")||groups(r).find(g=>outcome(g)==="fail")||groups(r)[0],p=r.policies.find(p=>p.tenant===s.tenant);
+ const title=add(el("div"),el("p","Recorded fixture · "+s.tenant,"label"),el("h3",s.title),el("p",explainScenario(s)));
+ const rows=el("div",undefined,"mini-checks");
+ for(const record of s.records){const m=p.metrics.find(m=>m.name===record.metric),status=outcome(record);add(rows,add(el("div"),el("span",metricName(m.name)),el("strong",status==="pass"?"Pass":status==="fail"?"Block":"Unverified",status),el("span",evidenceMissing(record)?"No valid sample":policyThreshold(m)+" threshold")));}
+ const cta=link("demo/?tenant="+encodeURIComponent(s.tenant)+"&scenario="+encodeURIComponent(s.id),"Inspect evidence →");cta.className="secondary";
+ $("landing-preview").replaceChildren(title,rows,cta);
 }
 async function load(){
  try{
@@ -139,15 +129,15 @@ async function load(){
   if(!response.ok)throw Error("The static report could not be loaded.");
   state.report=validate(await response.json());
   if($("landing-preview")){renderLanding(state.report);return;}
+  const scenarios=groups(state.report),counts={pass:0,fail:0,unknown:0};for(const s of scenarios)counts[outcome(s)]++;
+  $("run-counts").replaceChildren(...[[scenarios.length,"Test cases"],[counts.pass,"Would continue"],[counts.fail,"Would block"],...(counts.unknown?[[counts.unknown,"Unverified"]]:[])].map(([n,label])=>add(el("div"),el("strong",n),el("span",label))));
   const filter=$("tenant-filter");
-  for(const p of state.report.policies){const option=el("option",p.tenant);option.value=p.tenant;filter.append(option);}
-  filter.disabled=false;$("scenario-select").disabled=false;
   const params=new URLSearchParams(location.search),requestedTenant=params.get("tenant"),requestedScenario=params.get("scenario");
-  if(requestedTenant&&state.report.policies.some(p=>p.tenant===requestedTenant)){state.tenant=requestedTenant;filter.value=requestedTenant;}
-  if(requestedScenario)state.selected=requestedScenario;
-  filter.addEventListener("change",()=>{state.tenant=filter.value;state.selected=null;render();});
-  $("scenario-select").addEventListener("change",e=>choose(e.target.value));
+  if(requestedTenant&&state.report.policies.some(p=>p.tenant===requestedTenant))state.tenant=requestedTenant;
+  if(requestedScenario&&scenarios.some(s=>s.id===requestedScenario))state.selected=requestedScenario;
+  for(const name of ["all",...state.report.policies.map(p=>p.tenant)]){const b=el("button",name==="all"?"All tenants":name);b.type="button";b.dataset.tenant=name;b.addEventListener("click",()=>{state.tenant=name;state.selected=null;render();});filter.append(b);}
   render();
- }catch(error){if($("landing-preview")){$("landing-preview").replaceChildren(el("h2","Evidence unavailable"),el("p","No policy outcome can be claimed without a validated report."));return;}fail(error instanceof Error?error.message:"Could not validate evidence.");}
+  if(requestedScenario&&$("detail"))requestAnimationFrame(()=>$("detail").scrollIntoView({block:"start"}));
+ }catch(error){if($("landing-preview")){$("landing-preview").replaceChildren(el("h3","Evidence unavailable"),el("p","No policy outcome can be claimed without a validated report."));return;}fail(error instanceof Error?error.message:"Could not validate evidence.");}
 }
 load();
