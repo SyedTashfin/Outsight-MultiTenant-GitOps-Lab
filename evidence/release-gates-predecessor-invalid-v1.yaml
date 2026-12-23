@@ -1,0 +1,13 @@
+tests:
+- input_series: []
+  interval: 15s
+  name: base-parse-error
+  promql_expr_test:
+  - eval_time: 2m
+    exp_samples:
+    - labels: '{}'
+      value: 0
+    expr: "(\n  (\n    (sum(rate(http_requests_total{tenant=\"tenant-b\",status=~\"\
+      5..\"}[2m])) or vector(0))\n    /\n    clamp_min(\n      (sum(rate(http_requests_total{tenant=\"\
+      tenant-b\"}[2m])) or vector(0)),\n      1\n    )\n  )\n  /\n  clamp_min(0.02,\
+      \ 0.000001)\n) or vector(0)\n"

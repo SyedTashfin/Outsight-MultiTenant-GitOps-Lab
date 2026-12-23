@@ -1,4 +1,21 @@
 {{- if .Values.rollout.analysis.enabled }}
+{{- $a := .Values.rollout.analysis }}
+{{- if or (le (float64 $a.maxErrorRate) 0.0) (gt (float64 $a.maxErrorRate) 1.0) (le (float64 $a.maxP95LatencyMs) 0.0) (lt (int $a.minRequests) 1) }}
+{{- fail "rollout analysis requires positive thresholds (error rate <= 1) and minRequests >= 1" }}
+{{- end }}
+{{- $scope := `tenant="{{args.tenant}}",namespace="{{args.namespace}}",rollout_release="{{args.release}}",rollout_revision="{{args.candidateRevision}}",path!~"/health|/metrics"` }}
+{{- $requests := printf "http_requests_total{%s}" $scope }}
+{{- $errors := printf `http_requests_total{%s,status=~"5.."}` $scope }}
+{{- $buckets := printf "http_request_duration_seconds_bucket{%s}" $scope }}
+{{- $inf := printf `http_request_duration_seconds_bucket{%s,le="+Inf"}` $scope }}
+{{- /* Fresh samples only; the range functions alone can retain stale series. */}}
+{{- $requestRate := printf "rate(%s[2m]) and (time() - timestamp(%s) <= 45)" $requests $requests }}
+{{- $errorRate := printf "rate(%s[2m]) and (time() - timestamp(%s) <= 45)" $errors $errors }}
+{{- $requestCount := printf "increase(%s[2m]) and (time() - timestamp(%s) <= 45)" $requests $requests }}
+{{- $bucketRate := printf "rate(%s[2m]) and (time() - timestamp(%s) <= 45)" $buckets $buckets }}
+{{- $requestStale := printf "count(count_over_time(%s[2m]) unless (time() - timestamp(%s) <= 45)) or vector(0)" $requests $requests }}
+{{- $bucketStale := printf "count(count_over_time(%s[2m]) unless (time() - timestamp(%s) <= 45)) or vector(0)" $buckets $buckets }}
+{{- $histCount := printf "increase(%s[2m]) and (time() - timestamp(%s) <= 45)" $inf $inf }}
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -10,56 +27,53 @@ spec:
   args:
     - name: tenant
     - name: namespace
+    - name: release
+    - name: candidateRevision
     - name: maxErrorRate
     - name: maxP95LatencyMs
   metrics:
     - name: error-rate-5xx
-      # Query returns error_rate / maxErrorRate. <= 1 is healthy.
-      # `or vector(0)` keeps no-traffic windows numeric instead of empty vectors.
-      interval: {{ .Values.rollout.analysis.interval }}
-      count: {{ .Values.rollout.analysis.count }}
-      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
-      successCondition: {{ .Values.rollout.analysis.successCondition5xx | quote }}
-      failureCondition: {{ .Values.rollout.analysis.failureCondition5xx | quote }}
+      # <= 1 is healthy, 2 represents unavailable/insufficient evidence.
+      # Absent 5xx means zero only with fresh, sufficient candidate requests.
+      interval: {{ $a.interval }}
+      initialDelay: {{ $a.initialDelay }}
+      count: {{ $a.count }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: "len(result) == 1 && result[0] >= 0 && result[0] <= 1"
+      failureCondition: "len(result) != 1 || !(result[0] >= 0 && result[0] <= 1)"
       provider:
         prometheus:
-          address: {{ .Values.rollout.analysis.prometheusAddress | quote }}
+          address: {{ $a.prometheusAddress | quote }}
           query: |
             (
               (
-                (sum(rate(http_requests_total{tenant="{{`{{args.tenant}}`}}",status=~"5.."}[2m])) or vector(0))
-                /
-                clamp_min(
-                  (sum(rate(http_requests_total{tenant="{{`{{args.tenant}}`}}"}[2m])) or vector(0)),
-                  1
-                )
-              )
-              /
-              clamp_min({{`{{args.maxErrorRate}}`}}, 0.000001)
-            ) or vector(0)
+                ((sum({{ $errorRate }})) or vector(0))
+                / sum({{ $requestRate }})
+                / {{`{{args.maxErrorRate}}`}}
+              ) >= 0
+              and (sum({{ $requestCount }}) >= {{ $a.minRequests }})
+              and (({{ $requestStale }}) == 0)
+            ) or vector(2)
     - name: latency-p95
-      # Query returns p95_latency_ms / maxP95LatencyMs. <= 1 is healthy.
-      # Missing histograms resolve to 0 so analysis does not fail on no-data.
-      interval: {{ .Values.rollout.analysis.interval }}
-      count: {{ .Values.rollout.analysis.count }}
-      failureLimit: {{ .Values.rollout.analysis.failureLimit }}
-      successCondition: {{ .Values.rollout.analysis.successConditionP95 | quote }}
-      failureCondition: {{ .Values.rollout.analysis.failureConditionP95 | quote }}
+      # Missing or non-finite quantile cannot promote; require fresh histogram observations.
+      interval: {{ $a.interval }}
+      initialDelay: {{ $a.initialDelay }}
+      count: {{ $a.count }}
+      failureLimit: {{ $a.failureLimit }}
+      successCondition: "len(result) == 1 && result[0] >= 0 && result[0] <= 1"
+      failureCondition: "len(result) != 1 || !(result[0] >= 0 && result[0] <= 1)"
       provider:
         prometheus:
-          address: {{ .Values.rollout.analysis.prometheusAddress | quote }}
+          address: {{ $a.prometheusAddress | quote }}
           query: |
             (
               (
-                histogram_quantile(
-                  0.95,
-                  sum by (le) (
-                    rate(http_request_duration_seconds_bucket{tenant="{{`{{args.tenant}}`}}"}[2m])
-                  )
-                )
-                or vector(0)
-              ) * 1000
-              /
-              clamp_min({{`{{args.maxP95LatencyMs}}`}}, 1)
-            ) or vector(0)
+                histogram_quantile(0.95, sum by (le) ({{ $bucketRate }})) * 1000
+                / {{`{{args.maxP95LatencyMs}}`}}
+              ) >= 0
+              and (sum({{ $requestCount }}) >= {{ $a.minRequests }})
+              and (({{ $requestStale }}) == 0)
+              and (sum({{ $histCount }}) >= {{ $a.minRequests }})
+              and (({{ $bucketStale }}) == 0)
+            ) or vector(2)
 {{- end }}

@@ -27,4 +27,13 @@ spec:
     - port: http
       path: {{ .Values.serviceMonitor.path }}
       interval: {{ .Values.serviceMonitor.interval }}
+      # Target-side labels come from discovered pods, not application-supplied metrics.
+      honorLabels: false
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_rollouts_pod_template_hash]
+          targetLabel: rollout_revision
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_instance]
+          targetLabel: rollout_release
+        - sourceLabels: [__meta_kubernetes_namespace]
+          targetLabel: namespace
 {{- end }}

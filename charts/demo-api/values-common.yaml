@@ -38,7 +38,9 @@ rollout:
     enabled: true
     interval: 30s
     count: 3
-    failureLimit: 1
+    initialDelay: 60s
+    failureLimit: 0
+    minRequests: 10
     prometheusAddress: http://kube-prometheus-stack-prometheus.observability.svc.cluster.local:9090
 
 networkPolicy:

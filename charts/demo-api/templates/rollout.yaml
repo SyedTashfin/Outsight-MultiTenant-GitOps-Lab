@@ -34,6 +34,11 @@ spec:
                 value: "{{ $.Values.tenantName }}"
               - name: namespace
                 value: "{{ $.Release.Namespace }}"
+              - name: release
+                value: "{{ $.Release.Name }}"
+              - name: candidateRevision
+                valueFrom:
+                  podTemplateHashValue: Latest
               - name: maxErrorRate
                 value: {{ $.Values.rollout.analysis.maxErrorRate | quote }}
               - name: maxP95LatencyMs

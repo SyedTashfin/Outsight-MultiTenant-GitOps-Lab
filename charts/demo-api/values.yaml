@@ -65,15 +65,12 @@ rollout:
     enabled: true
     interval: 30s
     count: 3
-    failureLimit: 1
+    initialDelay: 60s
+    failureLimit: 0
+    minRequests: 10
     # Threshold arguments injected into AnalysisTemplate queries.
     maxErrorRate: 0.02
     maxP95LatencyMs: 1200
-    # Conditions evaluate normalized values where <= 1 is healthy.
-    successCondition5xx: "result[0] <= 1"
-    successConditionP95: "result[0] <= 1"
-    failureCondition5xx: "result[0] > 1"
-    failureConditionP95: "result[0] > 1"
     # Prometheus service from kube-prometheus-stack in the observability namespace.
     prometheusAddress: http://kube-prometheus-stack-prometheus.observability.svc.cluster.local:9090
 
