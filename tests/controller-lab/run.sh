@@ -17,6 +17,21 @@ cleanup() {
   local rc=$?
   trap - EXIT
   if [[ -f "$KUBECONFIG" ]] && [[ "$(kubectl config current-context 2>/dev/null || true)" == "k3d-$cluster" ]]; then
+    # Capture actual failure modes BEFORE deleting the disposable environment.
+    kubectl get pods,deployments,statefulsets,services -A -o json \
+      > "$evidence/cluster-workloads.json" 2>/dev/null || true
+    kubectl get events -A -o json > "$evidence/cluster-events.json" 2>/dev/null || true
+    for ns in argocd argo-rollouts observability default; do
+      kubectl -n "$ns" describe pods > "$evidence/$ns-pods-describe.txt" 2>/dev/null || true
+    done
+    kubectl -n default logs deploy/prometheus-operator --tail=250 \
+      > "$evidence/prometheus-operator.log" 2>/dev/null || true
+    kubectl -n observability logs statefulset/prometheus-release --all-containers --tail=250 \
+      > "$evidence/prometheus.log" 2>/dev/null || true
+    kubectl -n argocd logs deploy/argocd-repo-server --tail=250 \
+      > "$evidence/argocd-repo-server.log" 2>/dev/null || true
+    kubectl -n argocd logs statefulset/argocd-application-controller --tail=250 \
+      > "$evidence/argocd-controller.log" 2>/dev/null || true
     for ns in tenant-a tenant-b; do
       kubectl -n "$ns" get rollout,analysisrun,pod,rs,service,networkpolicy -o json > "$evidence/$ns-final.json" 2>/dev/null || true
       kubectl -n "$ns" get events -o json > "$evidence/$ns-events.json" 2>/dev/null || true
@@ -37,6 +52,7 @@ k3d cluster create "$cluster" --image rancher/k3s:v1.31.6-k3s1 --servers 1 --age
   --kubeconfig-switch-context=false --no-lb \
   --k3s-arg '--disable=traefik@server:*' --k3s-arg '--disable=servicelb@server:*' --wait
 k3d kubeconfig get "$cluster" > "$KUBECONFIG"
+chmod 600 "$KUBECONFIG"
 [[ "$(kubectl config current-context)" == "k3d-$cluster" ]]
 kubectl wait --for=condition=Ready node --all --timeout=120s
 # Build three real versioned fixture images using the application's checked-in
@@ -67,18 +83,31 @@ kubectl create namespace argocd
 kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/v2.14.11/manifests/install.yaml
 kubectl create namespace argo-rollouts
 kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/download/v1.8.3/install.yaml
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update prometheus-community
-helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version 69.8.2 \
-  --namespace observability --create-namespace --wait --timeout 7m \
-  --set grafana.enabled=false --set alertmanager.enabled=false --set nodeExporter.enabled=false \
-  --set kubeStateMetrics.enabled=false --set defaultRules.create=false \
-  --set prometheusOperator.admissionWebhooks.enabled=false \
-  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
-  --set prometheus.prometheusSpec.podMonitorSelectorNilUsesHelmValues=false
+# Verify controller startup separately so a failure has a precise phase.
 kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=300s
 kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
 kubectl -n argo-rollouts rollout status deployment/argo-rollouts --timeout=300s
+# Same operator and Prometheus versions as the previous pinned chart, without
+# the unneeded stack. Still runs an actual ServiceMonitor-driven Prometheus.
+for image in \
+  quay.io/prometheus-operator/prometheus-operator:v0.80.1 \
+  quay.io/prometheus-operator/prometheus-config-reloader:v0.80.1 \
+  quay.io/prometheus/prometheus:v3.2.1; do
+  timeout 150 docker pull "$image"
+  k3d image import "$image" -c "$cluster"
+done
+curl -fsSL --retry 3 https://github.com/prometheus-operator/prometheus-operator/releases/download/v0.80.1/bundle.yaml -o "$lab/operator-bundle.yaml"
+echo "740feb1f5efa5ff835bfa6e098397789e6f3435139c938aedf402aa2b25f6c8c  $lab/operator-bundle.yaml" | sha256sum -c
+kubectl create -f "$lab/operator-bundle.yaml"
+kubectl wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com crd/prometheuses.monitoring.coreos.com --timeout=120s
+kubectl -n default rollout status deployment/prometheus-operator --timeout=180s
+kubectl apply -f tests/controller-lab/prometheus-fixture.yaml
+for attempt in $(seq 1 40); do
+  if kubectl -n observability get statefulset prometheus-release >/dev/null 2>&1; then break; fi
+  sleep 3
+done
+kubectl -n observability rollout status statefulset/prometheus-release --timeout=180s
+kubectl get --raw /api/v1/namespaces/observability/services/http:kube-prometheus-stack-prometheus:http/proxy/-/ready
 # Exact tested candidate chart is copied to an isolated local fixture Git source.
 mkdir "$lab/work" "$lab/served"
 git archive "$candidate" charts/demo-api | tar -xf - -C "$lab/work"

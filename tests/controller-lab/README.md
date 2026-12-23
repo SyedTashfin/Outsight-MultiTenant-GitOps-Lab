@@ -2,7 +2,7 @@
 
 This branch-only GitHub Actions experiment runs real Argo CD 2.14.11, Argo
 Rollouts 1.8.3, a K3s 1.31.6 cluster with its network-policy controller, and
-Prometheus Operator via kube-prometheus-stack 69.8.2. It creates a new local
+minimal Prometheus Operator 0.80.1 and Prometheus 3.2.1 (same versions as kube-prometheus-stack 69.8.2). It creates a new local
 registry and private Git server on the runner. No existing Kubernetes context,
 public registry, cloud credentials, external deployment or repository write
 token is used.

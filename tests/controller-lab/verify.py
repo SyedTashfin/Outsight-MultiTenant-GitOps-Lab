@@ -374,6 +374,48 @@ def submit_apps():
         )
 
 
+def active_targets(label):
+    """Prove that the actual operator generated the expected monitor targets."""
+    path = (
+        "/api/v1/namespaces/observability/services/"
+        "http:kube-prometheus-stack-prometheus:http/proxy/api/v1/targets"
+    )
+    expected = {"serviceMonitor/tenant-a/demo-api/0", "serviceMonitor/tenant-b/demo-api/0"}
+
+    def predicate():
+        response = json.loads(k("get", "--raw", path).stdout)
+        active = response["data"]["activeTargets"]
+        if not active or {t["scrapePool"] for t in active} != expected:
+            return None
+        if not all(
+            t.get("health") == "up"
+            and t["labels"].get("rollout_revision")
+            and t["labels"].get("rollout_release")
+            and t["labels"].get("tenant")
+            for t in active
+        ):
+            return None
+        for ns in ("tenant-a", "tenant-b"):
+            hash_value = get(ns, "rollout", "demo-api")["status"]["stableRS"]
+            if not any(
+                t["labels"].get("namespace") == ns
+                and t["labels"].get("tenant") == ns
+                and t["labels"].get("rollout_revision") == hash_value
+                and t["labels"].get("rollout_release") == f"demo-api-{ns}"
+                for t in active
+            ):
+                return None
+        return active
+
+    targets = wait_for(f"{label} monitor discovery and live revision labels", predicate, 90)
+    (EVIDENCE / f"{label}-prometheus-targets.json").write_text(json.dumps(targets, indent=2))
+    assert_check(
+        f"{label} real ServiceMonitor targets carry live revision identity",
+        True,
+        [{"scrapePool": t["scrapePool"], "labels": t["labels"]} for t in targets],
+    )
+
+
 def main():
     global completed
     assert k("config", "current-context").stdout.strip() == EXPECTED_CONTEXT
@@ -384,6 +426,7 @@ def main():
         "premium stable",
         lambda: get("tenant-a", "rollout", "demo-api").get("status", {}).get("phase") == "Healthy",
     )
+    active_targets("baseline")
     pod_a = probe_pod("tenant-a", False)
     pod_b = probe_pod("tenant-b", True)
     probe_from("tenant-a", pod_a, "demo-api-stable", True)
@@ -501,6 +544,7 @@ def main():
         a["spec"]["template"]["spec"]["containers"][0]["image"].endswith(digest("baseline")),
     )
     probe_from("tenant-b", pod_b, "demo-api-stable", True)
+    active_targets("git-reverted")
     completed = True
     flush()
 

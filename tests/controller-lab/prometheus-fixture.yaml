@@ -1,0 +1,80 @@
+# The exact ServiceMonitor selector and endpoint used by the pinned release policy.
+# Minimal trusted monitoring plane, no Grafana, alerting or Kubernetes-wide rules.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: release-prometheus
+  namespace: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: release-prometheus-discovery
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: release-prometheus-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: release-prometheus-discovery
+subjects:
+  - kind: ServiceAccount
+    name: release-prometheus
+    namespace: observability
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Prometheus
+metadata:
+  name: release
+  namespace: observability
+spec:
+  version: v3.2.1
+  image: quay.io/prometheus/prometheus:v3.2.1
+  replicas: 1
+  serviceAccountName: release-prometheus
+  serviceMonitorSelector:
+    matchLabels:
+      release: kube-prometheus-stack
+  serviceMonitorNamespaceSelector:
+    matchExpressions:
+      - key: kubernetes.io/metadata.name
+        operator: In
+        values: [tenant-a, tenant-b]
+  retention: 1h
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-prometheus-stack-prometheus
+  namespace: observability
+spec:
+  selector:
+    prometheus: release
+  ports:
+    - name: http
+      port: 9090
+      targetPort: 9090
