@@ -3,7 +3,7 @@
   "baseCommit": "43e8fd4f97781d99ab2b60071c08b2e45980a4dd",
   "sourceTreeSha256": "76f0e5071db4e81d9795393fb5fe4aea0e40676412b83f78f2e2c9f08ee4c727",
   "scope": "local-promtool-synthetic",
-  "helmVersion": "v4.0.5+g1b6053d",
+  "helmVersion": "v3.16.4+g7877b45",
   "promtoolVersion": "promtool, version 3.5.0 (branch: HEAD, revision: 8be3a9560fbdd18a94dedec4b747c35178177202)",
   "policies": [
     {

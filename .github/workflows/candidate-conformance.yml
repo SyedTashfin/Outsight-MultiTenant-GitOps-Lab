@@ -1,0 +1,73 @@
+name: Candidate release-gate conformance
+
+on:
+  push:
+    branches: [review/candidate-release-gates]
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    if: github.ref == 'refs/heads/review/candidate-release-gates'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout candidate and base history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Install checksum-verified Helm and promtool
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools_dir="$RUNNER_TEMP/release-gate-tools"
+          mkdir -p "$tools_dir/bin"
+          cd "$tools_dir"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://get.helm.sh/helm-v3.16.4-linux-amd64.tar.gz \
+            --output helm-v3.16.4-linux-amd64.tar.gz
+          echo 'fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  helm-v3.16.4-linux-amd64.tar.gz' | sha256sum --check
+          tar -xzf helm-v3.16.4-linux-amd64.tar.gz linux-amd64/helm
+          install -m 0755 linux-amd64/helm bin/helm
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz \
+            --output prometheus-3.5.0.linux-amd64.tar.gz
+          echo 'e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a  prometheus-3.5.0.linux-amd64.tar.gz' | sha256sum --check
+          tar -xzf prometheus-3.5.0.linux-amd64.tar.gz prometheus-3.5.0.linux-amd64/promtool
+          install -m 0755 prometheus-3.5.0.linux-amd64/promtool bin/promtool
+          echo "$tools_dir/bin" >> "$GITHUB_PATH"
+      - name: Lint, test, and render both tenant overlays (offline)
+        shell: bash
+        run: |
+          set -euo pipefail
+          helm version --short
+          promtool --version
+          git cat-file -e 43e8fd4f97781d99ab2b60071c08b2e45980a4dd^{commit}
+          ruff check .
+          python -m pytest -q
+          for tenant in tenant-a tenant-b; do
+            helm lint charts/demo-api \
+              -f charts/demo-api/values-common.yaml \
+              -f "charts/demo-api/tenants/$tenant-values.yaml"
+            helm template "demo-api-$tenant" charts/demo-api -n "$tenant" \
+              -f charts/demo-api/values-common.yaml \
+              -f "charts/demo-api/tenants/$tenant-values.yaml" \
+              > "$RUNNER_TEMP/$tenant.yaml"
+          done
+      - name: Recompute and verify committed conformance evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/gate-evidence"
+          python scripts/check_release_gates.py --out "$results/release-gates-v1.json"
+          for file in release-gates-v1.json release-gates-fixtures-v1.yaml release-gates-predecessor-invalid-v1.yaml; do
+            cmp "evidence/$file" "$results/$file"
+          done
+          echo 'All report and fixture bytes reproduced with pinned tools.'
