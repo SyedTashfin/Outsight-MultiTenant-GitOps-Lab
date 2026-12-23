@@ -5,8 +5,8 @@ Use this script to run a clean 8-10 minute walkthrough of the platform.
 ## 1) 2-minute framing
 
 - This is a multi-tenant SaaS platform demo on Kubernetes.
-- CI builds and publishes multi-arch images.
-- GitOps promotion updates tenant values through PRs.
+- CI validates code and renders both tenant contracts without cluster access.
+- A separate explicit manual workflow publishes multi-arch images; reviewed GitOps PRs govern promotion.
 - Argo CD syncs, Argo Rollouts gates deployment quality.
 - Prometheus/Grafana/Loki provide tenant-aware observability.
 

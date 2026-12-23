@@ -10,8 +10,8 @@ A production-style platform engineering lab for a multi-tenant SaaS-style worklo
 
 This repository demonstrates the full operating loop:
 
-- CI (lint/test/build, multi-arch image publish)
-- GitOps promotion (automated image bump PRs)
+- Read-only CI (lint, tests, Helm render and tenant contract checks)
+- Explicit manual image publication and separately reviewed GitOps promotion
 - Argo CD reconciliation into tenant namespaces
 - Argo Rollouts progressive delivery with Prometheus analysis
 - Observability with Prometheus, Grafana, Loki, and Promtail
@@ -31,13 +31,13 @@ It is intentionally compact, but operationally realistic.
 ## Architecture At A Glance
 
 ```text
-Developer Push
+Developer Push / Pull Request
    |
    v
-GitHub Actions (PR: lint/test, main: build+push+promote)
-   |
+Read-only CI (lint, tests, Helm render, tenant contract)
+   |  separate explicit main-branch publish dispatch
    v
-GHCR image tags (sha-<shortsha>, main, dev)
+GHCR unique SHA/run tag + content digest
    |
    v
 GitOps PR updates charts/demo-api/tenants/*.yaml
@@ -81,19 +81,36 @@ Both tenants run the same app image but use different policy profiles.
 
 ## CI/CD Behavior
 
-Workflow file: `.github/workflows/ci.yml`
+Every pull request and push to main runs [read-only CI](.github/workflows/ci.yml):
+Python lint/tests, Helm lint and local rendering with the same shared/tenant values order
+as the two Argo CD Applications, and static cross-resource tenant contract checks.
+Chart, tenant-values, docs and workbench changes no longer skip validation or publish images.
 
-- `pull_request`: lint + tests only
-- `push` to `main`:
-  - build and push multi-arch image to GHCR
-  - tags: `sha-<shortsha>`, `main`, `dev`
-  - update `charts/demo-api/tenants/tenant-a-values.yaml` and `tenant-b-values.yaml`
-  - open GitOps PR using `peter-evans/create-pull-request`
+Run the same checks from a local checkout with Python 3.11 and Helm 3.16.4:
 
-Important repository setting for GitOps PR automation:
+```bash
+python -m pip install -r requirements-dev.txt
+ruff check .
+pytest -q
+python scripts/validate_gitops.py
+```
 
-- GitHub repo settings must allow Actions to create PRs
-- If disabled, workflow now prints explicit manual fallback commands
+These checks validate rendered identities, selectors, namespace scoping, canary references,
+SHA-tag references, and baseline failure-endpoint settings. They do **not** prove PromQL
+correctness, network-policy enforcement, Kubernetes admission, or an actual rollout.
+
+[Publish demo-api image](.github/workflows/publish-image.yml) is a separate manual workflow.
+Only a confirmed `workflow_dispatch` on main can start it, after the same read-only CI.
+It publishes one unique `sha-<fullsha>-<runid>-<attempt>` tag for both architectures and
+reports the digest. It does not update moving tags, edit tenant values, create a PR,
+or deploy. The `image-publish` environment is a boundary for owner-configured review
+rules; defining the workflow does not itself configure required reviewers.
+
+**Promotion remains a separate reviewed GitOps values PR.** Argo CD Applications point
+at main and have automated sync enabled; merging chart or values changes can modify
+the running lab. Never merge an unreviewed conformance candidate to main. Check the
+intended image digest and the complete rendered diff before accepting a promotion.
+No publication or cluster credentials are needed to run CI.
 
 ## Quick Start (VPS)
 

@@ -73,28 +73,16 @@ Core goals:
 
 ## 3) CI/CD + GitOps Flow
 
-Workflow file: `.github/workflows/ci.yml`
+- `.github/workflows/ci.yml`: every PR and main push runs read-only lint, tests, Helm
+  lint/render and tenant contract checks, including tenant-values-only changes.
+- `.github/workflows/publish-image.yml`: explicit confirmed main-branch dispatch only;
+  reuses CI before publishing a unique full-SHA/run tag to GHCR, reports the digest.
+  No moving tags, auto-PR, tenant-values mutation or deployment.
+- Promotion requires separate review and revalidation of the full rendered diff.
+  Main is the auto-sync source of the existing Argo Applications; merge may deploy.
 
-### PR flow
-
-- Run lint and tests only
-- No image push
-- No promotion PR
-
-### Main branch flow
-
-- Build and push multi-arch image to GHCR (`amd64`, `arm64`)
-- Image tags:
-  - immutable: `sha-<shortsha>`
-  - moving: `main`, `dev`
-- Update tenant values in:
-  - `charts/demo-api/tenants/tenant-a-values.yaml`
-  - `charts/demo-api/tenants/tenant-b-values.yaml`
-- Open GitOps PR using `peter-evans/create-pull-request`
-
-### CI resilience behavior
-
-If action-based PR creation is blocked by repo settings, workflow logs a clear warning with manual fallback commands instead of failing the whole pipeline after successful build/push.
+Static rendering does not verify controller behavior or production traffic. See the
+[CI/CD behavior and local checks](../README.md#cicd-behavior).
 
 ## 4) Infrastructure Bootstrap Modes
 
