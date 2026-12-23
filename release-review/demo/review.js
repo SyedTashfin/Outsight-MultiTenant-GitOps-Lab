@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const source = "https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab";
-const candidate = "348edce93a811a1f416cd86b41c1faf7cb9cc74e";
+const candidate = "fd39327a005d5bae7a9281791ca17848d8df70d3";
 const state = {report:null, tenant:"all", selected:null};
 function el(tag, text, cls) { const result=document.createElement(tag); if (text!==undefined) result.textContent=String(text); if(cls)result.className=cls; return result; }
 function add(parent,...children){parent.append(...children);return parent;}
@@ -72,7 +72,7 @@ function renderDetail(s){
  const steps=el("div",undefined,"steps");for(const [title,sub] of stepData)add(steps,add(el("div",undefined,"step"),el("strong",title),el("p",sub)));
  const lineage=panel("How this result was tested",steps);
  const provenance=add(el("dl",undefined,"kv"),dd("Base source commit",r.baseCommit,true),dd("Candidate source tree SHA-256",r.sourceTreeSha256,true),dd("Helm",r.helmVersion),dd("promtool",r.promtoolVersion),dd("Tenant overlay SHA-256",p.overlaySha256,true),dd("Rendered policy SHA-256",p.renderedPolicySha256,true),dd("Scenario fixture SHA-256",s.fixtureSha256,true),dd("Complete fixture file SHA-256",r.fixtureFileSha256,true),dd("Test name",s.testName,true));
- const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/"+candidate+"/README.md","Engineering repository README (candidate) ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE_REVIEW.md","Release review architecture ↗")));
+ const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/"+candidate+"/README.md","Engineering repository README (candidate) ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE-GATE-EVIDENCE.md","Candidate evidence guide ↗"),link(source+"/blob/"+candidate+"/scripts/check_release_gates.py","Candidate test generator ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-fixtures-v1.yaml","Candidate promtool fixtures ↗"),link(source+"/blob/"+candidate+"/evidence/release-gates-v1.json","Candidate source report ↗"),link(source+"/blob/main/docs/RELEASE_REVIEW.md","Release review architecture ↗")));
  const parse=r.predecessorParseCheck;
  const compareBody=el("div",undefined,"panel-body");
  add(compareBody,el("h3","Original query was rejected by promtool"),el("p","Original PromQL did not parse; no prior deployed pass is established."),el("code",parse.error));

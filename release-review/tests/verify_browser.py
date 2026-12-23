@@ -77,7 +77,7 @@ class BrowserTests(unittest.TestCase):
                 source_links = page.locator("a[href*='analysistemplate.yaml']")
                 self.assertGreater(source_links.count(), 0)
                 self.assertIn(
-                    "/blob/348edce93a811a1f416cd86b41c1faf7cb9cc74e/",
+                    "/blob/fd39327a005d5bae7a9281791ca17848d8df70d3/",
                     source_links.first.get_attribute("href"),
                 )
                 self.assertEqual(errors, [])
