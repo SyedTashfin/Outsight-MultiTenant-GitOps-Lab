@@ -68,7 +68,7 @@ Prometheus/Grafana/Loki observe metrics + logs per tenant
 
 ## Tenant Personas
 
-Both tenants run the same app image but use different policy profiles.
+Both tenants run the same app image but use different policy profiles. Without a traffic manager, these canary weights are desired steps rounded to available replicas, not precise measured request percentages.
 
 - Premium (`tenant-a`):
   - canary: `10% -> pause 30s -> analysis -> 50% -> pause 60s -> analysis -> 100%`
@@ -112,7 +112,9 @@ the running lab. Never merge an unreviewed conformance candidate to main. Check 
 intended image digest and the complete rendered diff before accepting a promotion.
 No publication or cluster credentials are needed to run CI.
 
-## Quick Start (VPS)
+## Historical VPS lab setup
+
+**Do not run this against a shared or production cluster.** The current lab has automatic Argo sync and historical demo NodePorts. Prefer a disposable private cluster, review the rendered manifests, and secure monitoring access before use. The public release review runs without a cluster.
 
 ```bash
 git clone https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab.git
@@ -122,7 +124,6 @@ export KUBECONFIG=$(pwd)/infra/terraform/kubeconfig.yaml
 make rollouts-up
 make gitops
 make demo-compare
-make open-ports
 ./scripts/verify.sh
 ```
 
@@ -131,9 +132,9 @@ make open-ports
 - analysis args (`maxErrorRate`, `maxP95LatencyMs`)
 - NetworkPolicy presence for each tenant
 
-## Demo URLs
+## Historical demo endpoints (private lab only)
 
-After `make open-ports`:
+The original demo supported NodePorts; do not expose these interfaces publicly. Use private port-forwarding/authenticated access and replace default credentials.
 
 - Argo CD: `https://<vps-ip>:30443`
 - Grafana: `http://<vps-ip>:30000`
