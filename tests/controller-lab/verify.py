@@ -385,6 +385,23 @@ def active_targets(label):
     def predicate():
         response = json.loads(k("get", "--raw", path).stdout)
         active = response["data"]["activeTargets"]
+        # Always preserve the latest discovery response, even if a target is
+        # absent/down or mislabeled. This is a real observation, not a pass.
+        (EVIDENCE / f"{label}-prometheus-targets-last.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "scrapePool": t.get("scrapePool"),
+                        "labels": t.get("labels"),
+                        "health": t.get("health"),
+                        "lastError": t.get("lastError"),
+                        "lastScrape": t.get("lastScrape"),
+                    }
+                    for t in active
+                ],
+                indent=2,
+            )
+        )
         if not active or {t["scrapePool"] for t in active} != expected:
             return None
         if not all(
@@ -407,7 +424,10 @@ def active_targets(label):
                 return None
         return active
 
-    targets = wait_for(f"{label} monitor discovery and live revision labels", predicate, 90)
+    # The preceding run observed config reload 71 seconds after rollout
+    # readiness, leaving only 20s of its 90s budget for discovery and scraping.
+    # This bounded budget accommodates mounted Secret propagation + two scrapes.
+    targets = wait_for(f"{label} monitor discovery and live revision labels", predicate, 240)
     (EVIDENCE / f"{label}-prometheus-targets.json").write_text(json.dumps(targets, indent=2))
     assert_check(
         f"{label} real ServiceMonitor targets carry live revision identity",

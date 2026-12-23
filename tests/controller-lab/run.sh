@@ -21,6 +21,8 @@ cleanup() {
     kubectl get pods,deployments,statefulsets,services -A -o json \
       > "$evidence/cluster-workloads.json" 2>/dev/null || true
     kubectl get events -A -o json > "$evidence/cluster-events.json" 2>/dev/null || true
+    kubectl get --raw /api/v1/namespaces/observability/services/http:kube-prometheus-stack-prometheus:http/proxy/api/v1/targets \
+      > "$evidence/prometheus-targets-final.json" 2>/dev/null || true
     for ns in argocd argo-rollouts observability default; do
       kubectl -n "$ns" describe pods > "$evidence/$ns-pods-describe.txt" 2>/dev/null || true
     done
