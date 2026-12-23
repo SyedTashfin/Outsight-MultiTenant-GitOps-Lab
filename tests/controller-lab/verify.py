@@ -136,6 +136,10 @@ def phase_snapshot(label, revision, version, required_status="Healthy"):
         image = rollout["spec"]["template"]["spec"]["containers"][0]["image"]
         if sync.get("revision") != revision or sync.get("status") != "Synced":
             return None
+        if str(status.get("observedGeneration")) != str(rollout["metadata"]["generation"]):
+            return None
+        if required_status == "Degraded" and not status.get("abort"):
+            return None
         if status.get("phase") != required_status or image != f"{IMAGE}@{digest(version)}":
             return None
         if required_status == "Healthy" and status.get("stableRS") != status.get("currentPodHash"):
@@ -150,6 +154,8 @@ def phase_snapshot(label, revision, version, required_status="Healthy"):
         "gitRevision": revision,
         "requestedImage": rollout["spec"]["template"]["spec"]["containers"][0]["image"],
         "rolloutPhase": rollout["status"]["phase"],
+        "observedGeneration": rollout["status"].get("observedGeneration"),
+        "aborted": rollout["status"].get("abort", False),
         "stableHash": rollout["status"].get("stableRS"),
         "candidateHash": rollout["status"].get("currentPodHash"),
         "analysisRuns": [r["metadata"]["name"] for r in runs],
@@ -184,36 +190,68 @@ def assert_analysis(label, runs, candidate_hash, phase):
 
 
 def actual_digest(pods, hash_value, expected):
-    target = [
-        p
-        for p in pods
-        if p["metadata"].get("labels", {}).get("rollouts-pod-template-hash") == hash_value
-        and p.get("status", {}).get("phase") == "Running"
-    ]
-    ids = [
-        c.get("imageID", "")
-        for p in target
-        for c in p["status"].get("containerStatuses", [])
-        if c.get("ready")
-    ]
-    assert_check(
-        "Running stable pod digest matches Git",
-        bool(ids) and all(x.endswith(expected) for x in ids),
-        ids,
-    )
+    def predicate():
+        target = [
+            p
+            for p in get("tenant-b", "pods")["items"]
+            if p["metadata"].get("labels", {}).get("rollouts-pod-template-hash") == hash_value
+            and not p["metadata"].get("deletionTimestamp")
+            and p.get("status", {}).get("phase") == "Running"
+        ]
+        ids = [
+            c.get("imageID", "")
+            for p in target
+            for c in p["status"].get("containerStatuses", [])
+            if c.get("ready")
+        ]
+        if len(target) != 4 or len(ids) != 4 or not all(x.endswith(expected) for x in ids):
+            return None
+        endpoints = get("tenant-b", "endpoints", "demo-api-stable")
+        ready_names = {
+            a.get("targetRef", {}).get("name")
+            for subset in endpoints.get("subsets", [])
+            for a in subset.get("addresses", [])
+        }
+        if ready_names != {p["metadata"]["name"] for p in target}:
+            return None
+        return {"imageIDs": ids, "readyStableEndpoints": sorted(ready_names)}
+
+    result = wait_for("all four running stable pods match Git digest and Service", predicate, 90)
+    assert_check("All four stable endpoints running exact Git digest", True, result)
 
 
 def probe_from(ns, pod, host, expected):
-    code = (
-        "import urllib.request; import json; import sys; "
-        "r=urllib.request.urlopen('http://'+sys.argv[1]+':8000/',timeout=2); "
-        "print(r.status,json.load(r)['tenant'])"
-    )
-    out = k("-n", ns, "exec", pod, "--", "python", "-c", code, host, check=False)
+    code = """
+import json, socket, sys, urllib.error, urllib.request
+host = sys.argv[1]
+result = {"resolved": socket.gethostbyname(host)}
+try:
+    with urllib.request.urlopen("http://" + host + ":8000/", timeout=3) as r:
+        result.update(status=r.status, tenant=json.load(r)["tenant"], kind="http")
+except urllib.error.HTTPError as e:
+    result.update(status=e.code, kind="http")
+except urllib.error.URLError as e:
+    if isinstance(e.reason, (TimeoutError, ConnectionRefusedError)):
+        result.update(kind="transport_denied", reason=type(e.reason).__name__)
+    else:
+        raise
+except (TimeoutError, ConnectionRefusedError) as e:
+    result.update(kind="transport_denied", reason=type(e).__name__)
+print(json.dumps(result))
+"""
+    results = []
+    for _ in range(1 if expected else 3):
+        out = k("-n", ns, "exec", pod, "--", "python", "-c", code, host)
+        results.append(json.loads(out.stdout))
     assert_check(
         f"{ns} -> {host} {'allowed' if expected else 'denied'}",
-        (out.returncode == 0) == expected,
-        out.stdout.strip() if expected else out.stderr.strip()[-300:],
+        all(
+            x["kind"] == "http" and x.get("status") == 200 and x.get("tenant") == ns
+            if expected
+            else x["kind"] == "transport_denied"
+            for x in results
+        ),
+        results,
     )
 
 
@@ -229,7 +267,7 @@ def probe_pod(ns, continuous):
         {
             "apiVersion": "v1",
             "kind": "Pod",
-            "metadata": {"name": name, "namespace": ns},
+            "metadata": {"name": name, "namespace": ns, "labels": {"fixture-probe": "true"}},
             "spec": {
                 "automountServiceAccountToken": False,
                 "restartPolicy": "Never",
@@ -258,35 +296,33 @@ def probe_pod(ns, continuous):
 
 
 def submit_apps():
-    apply(
-        {
-            "apiVersion": "argoproj.io/v1alpha1",
-            "kind": "AppProject",
-            "metadata": {"name": "isolated-release", "namespace": "argocd"},
-            "spec": {
-                "sourceRepos": [URL],
-                "destinations": [
-                    {"server": "https://kubernetes.default.svc", "namespace": ns}
-                    for ns in ("tenant-a", "tenant-b")
-                ],
-                "clusterResourceWhitelist": [],
-                "namespaceResourceWhitelist": [
-                    {"group": g, "kind": kind}
-                    for g, kind in [
-                        ("argoproj.io", "Rollout"),
-                        ("argoproj.io", "AnalysisTemplate"),
-                        ("", "Service"),
-                        ("", "ServiceAccount"),
-                        ("rbac.authorization.k8s.io", "Role"),
-                        ("rbac.authorization.k8s.io", "RoleBinding"),
-                        ("policy", "PodDisruptionBudget"),
-                        ("networking.k8s.io", "NetworkPolicy"),
-                        ("monitoring.coreos.com", "ServiceMonitor"),
-                    ]
-                ],
-            },
-        }
-    )
+    for ns in ("tenant-a", "tenant-b"):
+        apply(
+            {
+                "apiVersion": "argoproj.io/v1alpha1",
+                "kind": "AppProject",
+                "metadata": {"name": f"isolated-release-{ns}", "namespace": "argocd"},
+                "spec": {
+                    "sourceRepos": [URL],
+                    "destinations": [{"server": "https://kubernetes.default.svc", "namespace": ns}],
+                    "clusterResourceWhitelist": [],
+                    "namespaceResourceWhitelist": [
+                        {"group": g, "kind": kind}
+                        for g, kind in [
+                            ("argoproj.io", "Rollout"),
+                            ("argoproj.io", "AnalysisTemplate"),
+                            ("", "Service"),
+                            ("", "ServiceAccount"),
+                            ("rbac.authorization.k8s.io", "Role"),
+                            ("rbac.authorization.k8s.io", "RoleBinding"),
+                            ("policy", "PodDisruptionBudget"),
+                            ("networking.k8s.io", "NetworkPolicy"),
+                            ("monitoring.coreos.com", "ServiceMonitor"),
+                        ]
+                    ],
+                },
+            }
+        )
     for ns in ("tenant-a", "tenant-b"):
         apply(
             {
@@ -314,7 +350,7 @@ def submit_apps():
                 "kind": "Application",
                 "metadata": {"name": f"demo-api-{ns}", "namespace": "argocd"},
                 "spec": {
-                    "project": "isolated-release",
+                    "project": f"isolated-release-{ns}",
                     "source": {
                         "repoURL": URL,
                         "targetRevision": "lab",
@@ -433,7 +469,8 @@ def main():
     candidate = [
         x for x in samples if bad_start <= x["time"] <= bad_end and x["service"] == "candidate"
     ]
-    gaps = [b["time"] - a["time"] for a, b in zip(stable, stable[1:])]
+    moments = [bad_start] + [x["time"] for x in stable] + [bad_end]
+    gaps = [b - a for a, b in zip(moments, moments[1:])]
     assert_check(
         "Stable service did not fail during observed bad-release window",
         len(stable) >= 20
@@ -443,6 +480,8 @@ def main():
             "samples": len(stable),
             "largestSampleGapSeconds": max(gaps, default=99),
             "durationSeconds": bad_end - bad_start,
+            "startEpoch": bad_start,
+            "endEpoch": bad_end,
         },
     )
     assert_check(

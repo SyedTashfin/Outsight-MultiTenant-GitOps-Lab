@@ -10,7 +10,7 @@ evidence="$RUNNER_TEMP/gitops-lifecycle-evidence"
 mkdir -p "$lab" "$evidence"
 cluster="gitops-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 registry="registry-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-gitserver="git-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+gitserver_pid=""
 export KUBECONFIG="$lab/kubeconfig"
 export LAB_DIR="$lab" LAB_EVIDENCE="$evidence"
 cleanup() {
@@ -24,7 +24,7 @@ cleanup() {
     kubectl -n argocd get applications -o json > "$evidence/applications.json" 2>/dev/null || true
     kubectl -n tenant-b logs release-probe > "$evidence/probes.jsonl" 2>/dev/null || true
   fi
-  docker rm -f "$gitserver" >/dev/null 2>&1 || true
+  if [[ -n "$gitserver_pid" ]]; then kill "$gitserver_pid" 2>/dev/null || true; fi
   k3d cluster delete "$cluster" >/dev/null 2>&1 || true
   k3d registry delete "$registry" >/dev/null 2>&1 || true
   printf '%s\n' "$rc" > "$evidence/exit-code.txt"
@@ -90,10 +90,31 @@ git -C "$lab/work" add charts
 git -C "$lab/work" commit -m "Baseline local fixture"
 git clone --bare "$lab/work" "$lab/served/release.git"
 git -C "$lab/served/release.git" update-server-info
-# Local loopback registry and internal-only Git HTTP server, never public.
-docker run -d --name "$gitserver" --network "k3d-$cluster" -v "$lab/served:/srv:ro" python:3.11-slim \
-  python -m http.server 8080 --directory /srv > /dev/null
-gitip="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$gitserver")"
+# Smart Git HTTP is private to the disposable Docker bridge. The host runner
+# already has git; no new container or remote repository is needed.
+gitip="$(docker network inspect "k3d-$cluster" --format '{{ (index .IPAM.Config 0).Gateway }}')"
 [[ "$gitip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+python tests/controller-lab/git_http.py --bind "$gitip" --port 8080 --root "$lab/served" \
+  > "$evidence/git-http.log" 2>&1 &
+gitserver_pid=$!
 export LAB_GIT_URL="http://$gitip:8080/release.git"
+for attempt in $(seq 1 20); do
+  if git ls-remote "$LAB_GIT_URL" refs/heads/lab > "$evidence/git-ref.txt"; then break; fi
+  sleep 1
+done
+grep -q "$(git -C "$lab/work" rev-parse HEAD)" "$evidence/git-ref.txt"
+# Verify a real in-cluster client can reach the smart ref endpoint before
+# involving Argo's repo-server; this detects routing and registry issues early.
+kubectl run git-transport-probe --restart=Never --image="$LAB_IMAGE_REPO@$(cat "$lab/baseline.digest")" --command -- \
+  python -c "import urllib.request; r=urllib.request.urlopen('$LAB_GIT_URL/info/refs?service=git-upload-pack',timeout=10); assert 'git-upload-pack-advertisement' in r.headers.get('Content-Type',''); print(r.status)"
+for attempt in $(seq 1 30); do
+  phase="$(kubectl get pod git-transport-probe -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+  [[ "$phase" != Succeeded ]] || break
+  [[ "$phase" != Failed ]] || break
+  sleep 3
+done
+kubectl logs git-transport-probe > "$evidence/git-transport-probe.log" 2>&1 || true
+kubectl get pod git-transport-probe -o json > "$evidence/git-transport-probe.json"
+[[ "$(kubectl get pod git-transport-probe -o jsonpath='{.status.phase}')" == Succeeded ]]
+kubectl delete pod git-transport-probe --wait=false
 python tests/controller-lab/verify.py
