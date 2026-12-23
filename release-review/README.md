@@ -14,6 +14,6 @@ The selected fixture and resolved query are synthetic conformance evidence. The 
 ## Browser checks
 With Python Playwright and its Chromium browser installed:
 ```sh
-python3 -m unittest discover -s release-review/tests -p test_browser.py -v
+python3 release-review/tests/verify_browser.py -v
 ```
 For a pre-existing Chrome installation, set `CHROME_EXECUTABLE` to its binary. Checks use a transient loopback origin, verify both desktop and mobile layouts, selection, queries, source links, same-origin-only automatic requests, and fail-closed behavior on incomplete reports.

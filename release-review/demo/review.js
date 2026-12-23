@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const source = "https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab";
+const candidate = "348edce93a811a1f416cd86b41c1faf7cb9cc74e";
 const state = {report:null, tenant:"all", selected:null};
 function el(tag, text, cls) { const result=document.createElement(tag); if (text!==undefined) result.textContent=String(text); if(cls)result.className=cls; return result; }
 function add(parent,...children){parent.append(...children);return parent;}
@@ -43,7 +44,7 @@ function sourceLinks(s,p,m){
  const section=el("div",undefined,"source-block"), details=el("details");
  const title=el("summary","Resolved PromQL query");
  add(details,title,el("p","This is the actual query exported for the selected tenant policy and metric."),el("pre",m.query));
- add(section,details,link(source+"/blob/main/charts/demo-api/templates/analysistemplate.yaml","Repository AnalysisTemplate (main; may differ from candidate) ↗"),link(source+"/blob/main/gitops/argocd/"+p.tenant+"-app.yaml","Tenant Argo CD application ↗"));
+ add(section,details,link(source+"/blob/"+candidate+"/charts/demo-api/templates/analysistemplate.yaml","Candidate AnalysisTemplate source ↗"),link(source+"/blob/"+candidate+"/gitops/argocd/"+p.tenant+"-app.yaml","Tenant Argo CD application ↗"));
  return section;
 }
 function renderDetail(s){
@@ -71,7 +72,7 @@ function renderDetail(s){
  const steps=el("div",undefined,"steps");for(const [title,sub] of stepData)add(steps,add(el("div",undefined,"step"),el("strong",title),el("p",sub)));
  const lineage=panel("How this result was tested",steps);
  const provenance=add(el("dl",undefined,"kv"),dd("Base source commit",r.baseCommit,true),dd("Candidate source tree SHA-256",r.sourceTreeSha256,true),dd("Helm",r.helmVersion),dd("promtool",r.promtoolVersion),dd("Tenant overlay SHA-256",p.overlaySha256,true),dd("Rendered policy SHA-256",p.renderedPolicySha256,true),dd("Scenario fixture SHA-256",s.fixtureSha256,true),dd("Complete fixture file SHA-256",r.fixtureFileSha256,true),dd("Test name",s.testName,true));
- const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/main/README.md","Engineering repository README ↗")));
+ const proof=panel("Reproduction evidence",add(el("div",undefined,"panel-body"),provenance),add(el("div",undefined,"source-block"),link("../evidence/release-gates-v1.json","Download conformance report ↗"),link(source+"/blob/"+candidate+"/README.md","Engineering repository README (candidate) ↗"),link(source+"/blob/"+candidate+"/docs/RELEASE_REVIEW.md","Release review architecture ↗")));
  const parse=r.predecessorParseCheck;
  const compareBody=el("div",undefined,"panel-body");
  add(compareBody,el("h3","Original query was rejected by promtool"),el("p","Original PromQL did not parse; no prior deployed pass is established."),el("code",parse.error));
