@@ -48,6 +48,12 @@ class BrowserTests(unittest.TestCase):
                 page.on("request", lambda r: requests.append(r.url))
                 page.goto(self.origin + "/")
                 page.wait_for_selector("#landing-preview a")
+                self.assertIn(
+                    "30/30 controller checks passed", page.locator("#controller-proof").inner_text()
+                )
+                self.assertIn("271/271", page.locator("#controller-proof").inner_text())
+                self.assertEqual(page.locator("#controller-proof a").first.get_attribute("href"),
+                                 "evidence/controller-lifecycle-v1.json")
                 self.assertIn("No evidence", page.locator("#landing-preview").inner_text())
                 self.assertIn(
                     "No candidate telemetry", page.locator("#landing-preview").inner_text()

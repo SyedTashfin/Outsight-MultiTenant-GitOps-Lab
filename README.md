@@ -8,7 +8,9 @@ A production-style platform engineering lab for a multi-tenant SaaS-style worklo
 
 **[Release review product](https://syedtashfin.github.io/Outsight-MultiTenant-GitOps-Lab/) · [Open interactive review](https://syedtashfin.github.io/Outsight-MultiTenant-GitOps-Lab/demo/) · [Architecture and trust boundaries](docs/RELEASE_REVIEW.md)**
 
-**Candidate policy evidence:** [isolated source branch at a pinned commit](https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab/tree/fd39327a005d5bae7a9281791ca17848d8df70d3), with 152 verified synthetic PromQL assertions, a local reproducible report and no change to `main`'s chart. The original gate fails parsing; the scalar-type-only repaired counterfactual exposes missing-evidence and sparse-traffic failures. This is a policy test, not a live rollout or rollback.
+**Candidate policy evidence:** [isolated source branch at a pinned commit](https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab/tree/fd39327a005d5bae7a9281791ca17848d8df70d3), with 152 verified synthetic PromQL assertions, a local reproducible report and no change to `main`'s chart. The original gate fails parsing; the scalar-type-only repaired counterfactual exposes missing-evidence and sparse-traffic failures. This is the separate offline policy test.
+
+**Controller lifecycle evidence:** [30/30 real checks in disposable Kubernetes](docs/CONTROLLER_LIFECYCLE.md), including healthy promotion, actual candidate rejection, 271 successful stable HTTP probes during the bad-release window, Git revert and bidirectional tenant network/RBAC checks. No production cluster or main deployment chart changed.
 
 **Flagship case study:** [architecture, design decisions, and verification evidence](https://syedtashfin.com/case-studies/cicd-gitops-multitenant-kubernetes-saas)
 

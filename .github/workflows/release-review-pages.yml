@@ -40,7 +40,19 @@ jobs:
           report=json.loads(data)
           assert report['scope']=='local-promtool-synthetic'
           assert all(x['assertion']=='pass' for x in report['scenarios']+report['comparisons'])
-          print('Pinned candidate evidence bytes match; no live cluster records.')
+          proof=json.loads((root/'controller-lifecycle-v1.json').read_text())
+          assert proof['scope']=='disposable-github-hosted-kubernetes-controller-lab'
+          assert proof['passed'] and len(proof['checks'])==30 and all(c['pass'] for c in proof['checks'])
+          assert proof['githubRun']=='51468489878'
+          assert proof['sourceCommit']=='ad2d132db513aac8eebd6c1a3cdebb824318be06'
+          assert proof['candidateGateCommit']==commit
+          assert [p['label'] for p in proof['phases']]==['baseline','healthy','bad-aborted','git-reverted']
+          assert proof['phases'][1]['imageDigest']==proof['phases'][3]['imageDigest']
+          assert proof['phases'][2]['aborted'] and not proof['phases'][3]['aborted']
+          assert proof['badWindow']['stableFailures']==0 and proof['badWindow']['stableHealthy200']==271
+          assert proof['badWindow']['candidate503']==248
+          assert all(re.fullmatch(r'[0-9a-f]{64}',v) for v in proof['artifactSha256'].values())
+          print('Pinned offline fixtures and recorded disposable controller proof validated.')
           PY
       - name: Install browser verification dependencies
         run: |
@@ -53,7 +65,7 @@ jobs:
           mkdir -p _site/demo _site/evidence
           cp release-review/index.html release-review/style.css _site/
           cp release-review/demo/index.html release-review/demo/review.js _site/demo/
-          cp release-review/evidence/release-gates-v1.json release-review/evidence/manifest.json _site/evidence/
+          cp release-review/evidence/release-gates-v1.json release-review/evidence/manifest.json release-review/evidence/controller-lifecycle-v1.json _site/evidence/
           cp docs/release-review-architecture.svg _site/architecture.svg
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3

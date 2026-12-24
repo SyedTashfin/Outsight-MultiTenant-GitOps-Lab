@@ -24,6 +24,10 @@ shown in the workbench. A successful assertion means the tool verified the expec
 result for that input. It does not mean an SRE deployed, observed, or recovered a real
 service.
 
+## Controller lifecycle evidence
+
+The separate [disposable controller lifecycle](CONTROLLER_LIFECYCLE.md) passed 30/30 real checks, including candidate promotion and rejection, bounded stable-service probes, Git revert and tenant isolation checks. It is not a production observation. The browser remains read-only.
+
 ## Trust and deployment boundaries
 
 - The existing Argo CD applications track `main` and use automated reconciliation with

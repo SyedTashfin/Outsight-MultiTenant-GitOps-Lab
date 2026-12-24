@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "scope": "disposable-github-hosted-kubernetes-controller-lab",
+  "sourceCommit": "ad2d132db513aac8eebd6c1a3cdebb824318be06",
+  "candidateGateCommit": "fd39327a005d5bae7a9281791ca17848d8df70d3",
+  "githubRun": "51468489878",
+  "passed": true,
+  "checks": [
+    {
+      "check": "baseline exact Git revision and desired digest",
+      "pass": true
+    },
+    {
+      "check": "All four stable endpoints running exact Git digest",
+      "pass": true
+    },
+    {
+      "check": "baseline real ServiceMonitor targets carry live revision identity",
+      "pass": true
+    },
+    {
+      "check": "tenant-a -> demo-api-stable allowed",
+      "pass": true
+    },
+    {
+      "check": "tenant-b -> demo-api-stable allowed",
+      "pass": true
+    },
+    {
+      "check": "DNS resolves other tenant tenant-b",
+      "pass": true
+    },
+    {
+      "check": "tenant-a -> demo-api-stable.tenant-b.svc.cluster.local denied",
+      "pass": true
+    },
+    {
+      "check": "RBAC tenant-a -> tenant-a pods",
+      "pass": true
+    },
+    {
+      "check": "RBAC tenant-a -> tenant-b pods",
+      "pass": true
+    },
+    {
+      "check": "RBAC tenant-a -> tenant-a secrets",
+      "pass": true
+    },
+    {
+      "check": "DNS resolves other tenant tenant-a",
+      "pass": true
+    },
+    {
+      "check": "tenant-b -> demo-api-stable.tenant-a.svc.cluster.local denied",
+      "pass": true
+    },
+    {
+      "check": "RBAC tenant-b -> tenant-b pods",
+      "pass": true
+    },
+    {
+      "check": "RBAC tenant-b -> tenant-a pods",
+      "pass": true
+    },
+    {
+      "check": "RBAC tenant-b -> tenant-b secrets",
+      "pass": true
+    },
+    {
+      "check": "healthy exact Git revision and desired digest",
+      "pass": true
+    },
+    {
+      "check": "Candidate-specific healthy AnalysisRun",
+      "pass": true
+    },
+    {
+      "check": "All four stable endpoints running exact Git digest",
+      "pass": true
+    },
+    {
+      "check": "bad-aborted exact Git revision and desired digest",
+      "pass": true
+    },
+    {
+      "check": "Candidate-specific bad AnalysisRun",
+      "pass": true
+    },
+    {
+      "check": "Bad release kept previous stable hash",
+      "pass": true
+    },
+    {
+      "check": "Error gate observed actual unhealthy measurement, not sentinel",
+      "pass": true
+    },
+    {
+      "check": "Stable service did not fail during observed bad-release window",
+      "pass": true
+    },
+    {
+      "check": "Real candidate 503 responses observed",
+      "pass": true
+    },
+    {
+      "check": "git-reverted exact Git revision and desired digest",
+      "pass": true
+    },
+    {
+      "check": "Git revert restored previous stable revision",
+      "pass": true
+    },
+    {
+      "check": "All four stable endpoints running exact Git digest",
+      "pass": true
+    },
+    {
+      "check": "Premium tenant stayed on baseline digest",
+      "pass": true
+    },
+    {
+      "check": "tenant-b -> demo-api-stable allowed",
+      "pass": true
+    },
+    {
+      "check": "git-reverted real ServiceMonitor targets carry live revision identity",
+      "pass": true
+    }
+  ],
+  "phases": [
+    {
+      "label": "baseline",
+      "gitRevision": "d967d491a363fc1a211949f40a1d9818aa97975d",
+      "rolloutPhase": "Healthy",
+      "observedGeneration": "2",
+      "aborted": false,
+      "stableHash": "544dc8f886",
+      "candidateHash": "544dc8f886",
+      "imageDigest": "sha256:6d80fb27204421429ba1e282dd321c04b0ad119bcd5de3a2cdcdfa789ba0be67"
+    },
+    {
+      "label": "healthy",
+      "gitRevision": "83b87df62cef1712378f93e6fbbf99abf4f4d302",
+      "rolloutPhase": "Healthy",
+      "observedGeneration": "4",
+      "aborted": false,
+      "stableHash": "9844db7c5",
+      "candidateHash": "9844db7c5",
+      "imageDigest": "sha256:824d58f4e22e2910164cb742a8fed478a6b651dc7706a78e4b02ba06bd1155e9"
+    },
+    {
+      "label": "bad-aborted",
+      "gitRevision": "f67ab5480bc9a200155ef4e7efca143ef43467d1",
+      "rolloutPhase": "Degraded",
+      "observedGeneration": "6",
+      "aborted": true,
+      "stableHash": "9844db7c5",
+      "candidateHash": "56f5586d6",
+      "imageDigest": "sha256:c3e1b3b50a7945cffbde86b10f3e8f26d916280fec8942e3f065376dd36ecd91"
+    },
+    {
+      "label": "git-reverted",
+      "gitRevision": "3ec511692057c998586ea6f15010b672cc003e08",
+      "rolloutPhase": "Healthy",
+      "observedGeneration": "8",
+      "aborted": false,
+      "stableHash": "9844db7c5",
+      "candidateHash": "9844db7c5",
+      "imageDigest": "sha256:824d58f4e22e2910164cb742a8fed478a6b651dc7706a78e4b02ba06bd1155e9"
+    }
+  ],
+  "analysisRuns": [
+    {
+      "name": "demo-api-9844db7c5-2-2",
+      "phase": "Successful",
+      "metrics": [
+        {
+          "name": "latency-p95",
+          "phase": "Successful",
+          "values": [
+            [
+              0.003958333333333334
+            ],
+            [
+              0.003958333333333334
+            ],
+            [
+              0.003958333333333334
+            ]
+          ]
+        },
+        {
+          "name": "error-rate-5xx",
+          "phase": "Successful",
+          "values": [
+            [
+              0
+            ],
+            [
+              0
+            ],
+            [
+              0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "demo-api-56f5586d6-3-2",
+      "phase": "Failed",
+      "metrics": [
+        {
+          "name": "error-rate-5xx",
+          "phase": "Failed",
+          "values": [
+            [
+              50
+            ]
+          ]
+        },
+        {
+          "name": "latency-p95",
+          "phase": "Successful",
+          "values": [
+            [
+              0.003958333333333334
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "badWindow": {
+    "durationSeconds": 81.4878420829773,
+    "stableHealthy200": 271,
+    "stableFailures": 0,
+    "candidate503": 248,
+    "largestSampleGapSeconds": 0.30205821990966797
+  },
+  "artifactSha256": {
+    "controller-report.json": "dcc401c614a30e958b918960f25e36344f2ac60763c08a2eec18b8eb0013199e",
+    "exit-code.txt": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+    "bad-window.json": "4f2d9543aa52222bb2b30a0feb6ec3b2348f073cc7e00e6b07a7b788651a7f1e",
+    "bad-window-probes.jsonl": "29ba2d83811911381ae50f95a438374761b61a876eb3bf2c9a6c441e7311a05e",
+    "bad-window-endpoints.jsonl": "5cd0d2ae17eb894dd440ab33436a41bd52d0a367b06ee72bf6b6bf04e9874d70",
+    "healthy-analyses.json": "1b9bc25d09bdf43bf1b0192626e865c01b5bdb2dbd2f741ced1b16ea2bce2b82",
+    "bad-aborted-analyses.json": "d8d123af99acc51ee8a3a6ce0e477336c3cd71afadd1b9ad4daa47e012858fc5",
+    "git-reverted-pods.json": "b4134a9c752ca7d20cc9d7d7328d7c3af3ad98fa987d42a5720ca5841f18bc14",
+    "git-reverted-app.json": "7b3658ef1c404ca962c5d5cf89d26cb03d6659dd8999eef4e08f2e48c5eb0a67",
+    "git-reverted-rollout.json": "86f3e65c9af3e21359a99200fa0bd469964501a3bde8d7eecdad76085d670b6a"
+  }
+}
