@@ -1,4 +1,5 @@
 """Regression tests for workflow trust boundaries and local tenant contracts."""
+import re
 from copy import deepcopy
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def test_ci_runs_on_every_pr_and_main_without_publish_permissions():
         "pull_request": None, "push": {"branches": ["main"]}, "workflow_call": None,
     }
     assert data["permissions"] == {"contents": "read"}
-    assert set(data["jobs"]) == {"test"}
+    assert set(data["jobs"]) == {"test", "dependency-audit"}
     job = data["jobs"]["test"]
     assert "permissions" not in job
     assert "if" not in job
@@ -28,9 +29,13 @@ def test_ci_runs_on_every_pr_and_main_without_publish_permissions():
     runs = {step["run"] for step in steps if "run" in step}
     assert {"ruff check .", "pytest -q", "python scripts/validate_gitops.py"} <= runs
     actions = [step["uses"] for step in steps if "uses" in step]
-    assert set(actions) == {
-        "actions/checkout@v4", "actions/setup-python@v5", "azure/setup-helm@v4",
+    assert {action.split("@")[0] for action in actions} == {
+        "actions/checkout", "actions/setup-python", "azure/setup-helm",
     }
+    smoke = next(step["run"] for step in steps if step["name"].startswith("Build and smoke"))
+    assert "docker build" in smoke and "docker run" in smoke
+    assert "--read-only" in smoke and "--cap-drop ALL" in smoke
+    assert "python scripts/smoke_container.py" in smoke and "docker push" not in smoke
     assert steps[0]["with"]["persist-credentials"] is False
 
 
@@ -54,7 +59,8 @@ def test_publish_is_explicit_main_only_and_has_no_promotion_permissions():
     assert steps[0]["with"] == {
         "ref": "${{ github.sha }}", "persist-credentials": False,
     }
-    push = next(step for step in steps if step.get("uses") == "docker/build-push-action@v6")
+    push = next(step for step in steps
+                if step.get("uses", "").startswith("docker/build-push-action@"))
     assert push["with"]["tags"] == "${{ env.IMAGE_REPO }}:${{ env.IMAGE_TAG }}"
     assert push["with"]["push"] is True
     assert "GITHUB_SHA" in steps[1]["run"] and "GITHUB_RUN_ID" in steps[1]["run"]
@@ -117,3 +123,36 @@ def test_rendered_contract_rejects_bad_changes(manifests, change):
         env["value"] = "true"
     with pytest.raises(ContractError):
         validate(tenant, documents)
+
+
+def test_all_third_party_actions_are_immutable_commit_pins():
+    for path in (ROOT / ".github/workflows").glob("*.yml"):
+        data = workflow(path.name)
+        for job in data["jobs"].values():
+            for step in job.get("steps", []):
+                action = step.get("uses")
+                if action:
+                    assert re.fullmatch(r"[^@]+@[a-f0-9]{40}", action), (path, action)
+
+
+def test_static_page_pr_is_read_only_and_cannot_deploy():
+    data = workflow("release-review-pages.yml")
+    assert "pull_request" in data["on"]
+    assert data["permissions"] == {"contents": "read"}
+    verify, deploy = data["jobs"]["verify"], data["jobs"]["deploy"]
+    assert "pull_request" in verify["if"]
+    assert "github.event_name != 'pull_request'" in deploy["if"]
+    assert "github.ref == 'refs/heads/main'" in deploy["if"]
+    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    upload = next(step for step in verify["steps"]
+                  if step.get("uses", "").startswith("actions/upload-pages-artifact@"))
+    assert upload["if"] == deploy["if"]
+
+
+def test_dependency_scan_is_explicit_advisory_and_read_only():
+    data = workflow("ci.yml")["jobs"]["dependency-audit"]
+    assert data["continue-on-error"] is True
+    assert data["permissions"] == {"contents": "read"}
+    commands = {step["run"] for step in data["steps"] if "run" in step}
+    assert "python -m pip install pip-audit==2.10.1" in commands
+    assert "pip-audit --strict -r requirements.txt" in commands

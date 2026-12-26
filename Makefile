@@ -2,9 +2,12 @@ APP_NAME := demo-api
 IMAGE_NAME ?= ghcr.io/syedtashfin/outsight-multitenant-gitops-lab/demo-api
 TAG ?= dev
 
-.PHONY: lint test run docker-build docker-run k3d argocd observability gitops \
+.PHONY: check lint test run docker-build docker-run k3d argocd observability gitops \
 	vps-up vps-verify vps-down local-up local-verify vps-status \
 	argo-rollouts rollouts-up canary-demo canary-success demo-traffic demo-compare open-ports help
+
+check: lint test
+	python scripts/validate_gitops.py
 
 lint:
 	ruff check .
@@ -80,6 +83,7 @@ open-ports:
 
 help:
 	@echo "Usage:"; \
+	echo "  make check            Lint, test, and render tenant contracts (no cluster)"; \
 	echo "  make k3d              Create local k3d cluster"; \
 	echo "  make observability    Install Prometheus/Grafana/Loki"; \
 	echo "  make argocd           Install Argo CD"; \

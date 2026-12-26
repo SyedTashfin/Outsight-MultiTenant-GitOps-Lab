@@ -2,7 +2,7 @@
 
 ![Multi-Tenant GitOps Delivery Lab — CI, GitOps, Argo CD, Prometheus gates, and rollback](assets/linkedin-featured-cover.png)
 
-A production-style platform engineering lab for a multi-tenant SaaS-style workload on Kubernetes.
+A failed canary should not interrupt healthy traffic. This lab demonstrates how a shared Kubernetes platform can qualify a release for two distinct tenant policies, reject an unhealthy candidate, and recover the last reviewed revision.
 
 > **Scope:** this is a lab, not a live enterprise platform. It demonstrates a reproducible delivery and operations model without claiming production traffic, uptime, MTTR, or hard tenant isolation.
 
@@ -13,6 +13,30 @@ A production-style platform engineering lab for a multi-tenant SaaS-style worklo
 **Controller lifecycle evidence:** [30/30 real checks in disposable Kubernetes](docs/CONTROLLER_LIFECYCLE.md), including healthy promotion, actual candidate rejection, 271 successful stable HTTP probes during the bad-release window, Git revert and bidirectional tenant network/RBAC checks. No production cluster or main deployment chart changed.
 
 **Flagship case study:** [architecture, design decisions, and verification evidence](https://syedtashfin.com/case-studies/cicd-gitops-multitenant-kubernetes-saas)
+
+## Try it
+
+1. **Start in your browser:** [Open the release review](https://syedtashfin.github.io/Outsight-MultiTenant-GitOps-Lab/demo/). Inspect the fixed synthetic policy evidence and recorded controller lifecycle; no Kubernetes or sign-in required.
+2. **Verify the repository locally:** run the commands below with Python 3.11 and Helm 3.16.4. No cluster or publication credentials are needed.
+3. **Explore the architecture:** read [architecture](docs/ARCHITECTURE.md), [release review boundaries](docs/RELEASE_REVIEW.md), and the [disposable controller lifecycle](docs/CONTROLLER_LIFECYCLE.md).
+
+```bash
+git clone https://github.com/SyedTashfin/Outsight-MultiTenant-GitOps-Lab.git
+cd Outsight-MultiTenant-GitOps-Lab
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+make check
+```
+
+To run only the example API, without a cluster:
+
+```bash
+TENANT_NAME=local uvicorn app.main:app --host 127.0.0.1 --port 8000
+# In another terminal:
+curl -fsS http://127.0.0.1:8000/health
+curl -fsS http://127.0.0.1:8000/metrics
+```
 
 This repository demonstrates the full operating loop:
 
@@ -88,21 +112,19 @@ Both tenants run the same app image but use different policy profiles. Without a
 ## CI/CD Behavior
 
 Every pull request and push to main runs [read-only CI](.github/workflows/ci.yml):
-Python lint/tests, Helm lint and local rendering with the same shared/tenant values order
-as the two Argo CD Applications, and static cross-resource tenant contract checks.
+Python lint/tests, Helm lint and rendering with the same shared/tenant values order
+as the two Argo CD Applications, static cross-resource tenant contract checks, and a container build/HTTP smoke test with a non-root identity, read-only filesystem, no added capabilities or image publication.
 Chart, tenant-values, docs and workbench changes no longer skip validation or publish images.
 
 Run the same checks from a local checkout with Python 3.11 and Helm 3.16.4:
 
 ```bash
 python -m pip install -r requirements-dev.txt
-ruff check .
-pytest -q
-python scripts/validate_gitops.py
+make check
 ```
 
 These checks validate rendered identities, selectors, namespace scoping, canary references,
-SHA-tag references, and baseline failure-endpoint settings. They do **not** prove PromQL
+SHA-tag references, and baseline failure-endpoint settings. The container smoke test also verifies the built image through loopback HTTP. They do **not** prove PromQL
 correctness, network-policy enforcement, Kubernetes admission, or an actual rollout.
 
 [Publish demo-api image](.github/workflows/publish-image.yml) is a separate manual workflow.
@@ -116,7 +138,13 @@ rules; defining the workflow does not itself configure required reviewers.
 at main and have automated sync enabled; merging chart or values changes can modify
 the running lab. Never merge an unreviewed conformance candidate to main. Check the
 intended image digest and the complete rendered diff before accepting a promotion.
-No publication or cluster credentials are needed to run CI.
+No publication or cluster credentials are needed to run CI. All third-party Actions are pinned to full commit SHAs. Pull requests changing the static release review also run evidence and browser validation, but cannot publish Pages.
+
+The separate **Python runtime dependency audit (advisory)** job runs pip-audit
+against resolved runtime requirements. Findings and scanner failures appear in
+its logs; this job is not a vulnerability-free release certification and is
+not a hard gate until the baseline has been triaged. It does not scan the
+entire OS image or enforce production Kubernetes admission policy.
 
 ## Historical VPS lab setup
 
