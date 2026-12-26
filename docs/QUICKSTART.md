@@ -1,8 +1,8 @@
 # Quickstart
 
-Two runnable paths are supported.
+Start with the hosted [release review](https://syedtashfin.github.io/Outsight-MultiTenant-GitOps-Lab/demo/) or run `make check` with Python 3.11 and Helm 3.16.4; neither requires a cluster. The following cluster paths are historical private-lab demos.
 
-## VPS Path (recommended)
+## VPS Path (private disposable lab only)
 
 ```bash
 cd /path/to/Outsight-MultiTenant-GitOps-Lab
@@ -11,7 +11,6 @@ export KUBECONFIG=$(pwd)/infra/terraform/kubeconfig.yaml
 make rollouts-up
 make gitops
 make demo-compare
-make open-ports
 ./scripts/verify.sh
 ./scripts/vps_status.sh
 ```
@@ -21,7 +20,7 @@ make open-ports
 - analysis thresholds (`maxErrorRate`, `maxP95LatencyMs`)
 - NetworkPolicy presence per tenant namespace
 
-Use URLs printed by `./scripts/vps_status.sh`:
+Use private authenticated port-forwarding rather than exposing the historical NodePorts. For inspection, see URLs printed by `./scripts/vps_status.sh`:
 
 - Argo CD: `https://<vps-ip>:30443`
 - Grafana: `http://<vps-ip>:30000`

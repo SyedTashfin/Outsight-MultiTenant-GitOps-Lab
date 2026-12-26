@@ -15,15 +15,15 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -34,7 +34,7 @@ jobs:
         run: ruff check .
 
       - name: Set up Helm (local rendering only)
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
         with:
           version: v3.16.4
 
@@ -43,3 +43,39 @@ jobs:
 
       - name: Validate rendered tenant contracts
         run: python scripts/validate_gitops.py
+
+      - name: Build and smoke-test the image (without publishing)
+        run: |
+          docker build --pull --tag demo-api-ci:local .
+          docker run --detach --rm --name demo-api-ci \
+            --publish 127.0.0.1:18080:8000 \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --read-only --tmpfs /tmp \
+            --env TENANT_NAME=ci demo-api-ci:local
+          trap 'docker logs demo-api-ci || true; docker stop demo-api-ci || true' EXIT
+          python scripts/smoke_container.py
+          test "$(docker inspect --format '{{.Config.User}}' demo-api-ci)" = "10001:10001"
+
+  dependency-audit:
+    name: Python runtime dependency audit (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Surface existing vulnerabilities and audit infrastructure failures without
+    # implying a clean baseline or blocking unrelated lab fixes. Tighten this
+    # after measuring and addressing the baseline.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install audit tool
+        run: python -m pip install pip-audit==2.10.1
+      - name: Scan resolved runtime dependencies
+        run: pip-audit --strict -r requirements.txt
