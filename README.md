@@ -1,4 +1,6 @@
-# Multi-Tenant GitOps Platform Lab
+# TenantRollout
+
+Multi-tenant GitOps release-safety lab
 
 ![Multi-Tenant GitOps Delivery Lab — CI, GitOps, Argo CD, Prometheus gates, and rollback](assets/linkedin-featured-cover.png)
 
@@ -46,7 +48,7 @@ This repository demonstrates the full operating loop:
 - Argo Rollouts progressive delivery with Prometheus analysis
 - Observability with Prometheus, Grafana, Loki, and Promtail
 
-It is intentionally compact, but operationally realistic.
+The architecture separates release qualification from publication and promotion; the evidence is limited to the lab and independently recorded test scenarios.
 
 ## What This Project Demonstrates
 
@@ -81,6 +83,15 @@ Argo Rollouts canary + AnalysisTemplate (Prometheus)
    v
 Prometheus/Grafana/Loki observe metrics + logs per tenant
 ```
+
+## Engineering decisions and trade-offs
+
+| Decision | Why | Limitation |
+| --- | --- | --- |
+| One Helm chart + tenant overlays | Keeps deployment drift small while allowing different rollout thresholds, resource and security profiles. | Shared chart errors can affect both tenants; namespace boundaries alone do not provide hard tenant isolation. |
+| Argo CD reconciliation + explicit image publication and promotion PR | Separates validation, artifact creation and the decision to change deployed desired state, leaving an auditable Git revision. | Argo sync is automatic in the lab; unsafe changes to tracked values can reach the cluster, so review remains necessary. |
+| Prometheus-backed canary analysis | Rejects a candidate using observed failures and latency rather than assuming a healthy deployment. | Sparse traffic and missing evidence matter; offline policy checks and real disposable controller checks are separate. Without a traffic manager, rollout weights are replica targets, not precise request percentages. |
+| Central observability with tenant labels | Shares one operational view and reduces lab overhead. | Shared monitoring enlarges blast radius; production needs explicit access control, secure ingress and stronger isolation. |
 
 ## Repo Structure
 
