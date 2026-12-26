@@ -19,7 +19,7 @@ def main() -> None:
             status, data = get("/health")
             if status == 200 and json.loads(data) == {"status": "ok", "tenant": "ci"}:
                 break
-        except (URLError, TimeoutError, ValueError):
+        except (URLError, OSError, ValueError):
             pass
         time.sleep(1)
     else:
